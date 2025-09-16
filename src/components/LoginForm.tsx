@@ -1,0 +1,322 @@
+import { useState } from "react";
+import { motion } from "motion/react";
+import { Eye, EyeOff, User, Lock, Info } from "lucide-react";
+import { Button } from "./ui/button";
+import { Input } from "./ui/input";
+import { Label } from "./ui/label";
+import { Checkbox } from "./ui/checkbox";
+import { Card, CardContent, CardHeader } from "./ui/card";
+import { Alert, AlertDescription } from "./ui/alert";
+import ForgotPasswordModal from "./ForgotPasswordModal";
+import logoImage from 'figma:asset/8846fe07339637756c6807ce3f8a4a3c9f7dbf3e.png';
+import { User as UserType } from "../App";
+
+interface LoginFormProps {
+  onLogin?: (loginResult: any) => void;
+  dummyUsers?: UserType[];
+}
+
+export default function LoginForm({ onLogin, dummyUsers = [] }: LoginFormProps) {
+  const [showPassword, setShowPassword] = useState(false);
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [showForgotModal, setShowForgotModal] = useState(false);
+  const [rememberMe, setRememberMe] = useState(false);
+  const baseUrl = (import.meta as any).env.VITE_API_BASE_URL;
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoading(true);
+    setError("");
+    try {
+      const response = await fetch(`${baseUrl}/auth/login`, {
+        method: "POST",
+        headers: {
+          "accept": "application/json",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ username, password }),
+      });
+      const resp_json = await response.json();
+      if (!response.ok) {
+        const msg = resp_json.detail || resp_json.message || "Invalid credentials";
+        setError(msg);
+        setLoading(false);
+        return;
+      }
+      // Store full login response for future use
+      localStorage.setItem("loginResponse", JSON.stringify(resp_json));
+      if (resp_json.token) {
+        localStorage.setItem("authToken", resp_json.token);
+      }
+      setLoading(false);
+      // Pass login result to App
+      if (onLogin) {
+        onLogin(resp_json);
+      }
+    } catch (err) {
+      console.error(err);
+      setError("An error occurred. Please try again.");
+      setLoading(false);
+    }
+  };
+
+  // Removed quickLogin and demo credentials logic
+
+  return (
+    <>
+      <div className="min-h-screen flex items-center justify-center p-4">
+        <motion.div
+          initial={{ opacity: 0, y: 50 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.6, delay: 0.2 }}
+          className="w-full max-w-md"
+        >
+          <motion.div
+            whileHover={{ scale: 1.02 }}
+            transition={{ type: "spring", stiffness: 300, damping: 20 }}
+          >
+            <Card className="border-0 shadow-2xl backdrop-blur-md bg-white/95 rounded-3xl overflow-hidden transition-all duration-300 hover:shadow-[0_25px_50px_-12px_rgba(0,0,0,0.25)]">
+              <CardHeader className="text-center pb-6 pt-8">
+                {/* Logo with enhanced bubbling animation and transparent background */}
+                <motion.div
+                  initial={{ scale: 0, opacity: 0 }}
+                  animate={{ scale: 1, opacity: 1 }}
+                  transition={{ 
+                    type: "spring", 
+                    stiffness: 260, 
+                    damping: 20, 
+                    delay: 0.5 
+                  }}
+                  className="flex justify-center mb-6"
+                >
+                  <motion.img 
+                    src={logoImage} 
+                    alt="ClassHive Logo" 
+                    className="h-24 w-auto animate-logo-bubble-pop animate-logo-gentle-glow"
+                    style={{ background: 'transparent' }}
+                    whileHover={{ scale: 1.1 }}
+                    transition={{ type: "spring", stiffness: 400 }}
+                  />
+                </motion.div>
+
+                {/* Main Heading with beautiful typography */}
+                <motion.h1
+                  initial={{ opacity: 0, y: -20 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.5, delay: 0.7 }}
+                  className="text-3xl font-semibold text-gray-900 mb-3"
+                >
+                  Welcome to ClassHive
+                </motion.h1>
+
+                {/* Tagline with beautiful typography */}
+                <motion.p
+                  initial={{ opacity: 0, y: -10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.5, delay: 0.8 }}
+                  className="text-gray-600 mb-6"
+                >
+                  Empowering Schools, Teachers & Students
+                </motion.p>
+              </CardHeader>
+
+              <CardContent className="px-8 pb-8">
+                {/* Error Alert */}
+                {error && (
+                  <motion.div
+                    initial={{ opacity: 0, y: -10 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    className="mb-4"
+                  >
+                    <Alert variant="destructive">
+                      <AlertDescription className="text-sm">
+                        {error}
+                      </AlertDescription>
+                    </Alert>
+                  </motion.div>
+                )}
+
+                <form onSubmit={handleSubmit} className="space-y-6">
+                  {/* Username Field */}
+                  <motion.div
+                    initial={{ opacity: 0, x: -20 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    transition={{ duration: 0.5, delay: 1.0 }}
+                    className="space-y-2"
+                  >
+                    <Label 
+                      htmlFor="username" 
+                      className="text-gray-700 font-medium"
+                    >
+                      Username
+                    </Label>
+                    <div className="relative">
+                      <User className="absolute left-3 top-3 h-5 w-5 text-gray-400" />
+                      <Input
+                        id="username"
+                        type="text"
+                        placeholder="Enter your username"
+                        value={username}
+                        onChange={(e) => setUsername(e.target.value)}
+                        className="pl-10 h-12 rounded-xl border-2 border-gray-200 focus:border-classhive-blue focus:ring-classhive-blue/20 focus:shadow-lg transition-all duration-300 bg-white/80"
+                        required
+                      />
+                    </div>
+                  </motion.div>
+
+                  {/* Password Field */}
+                  <motion.div
+                    initial={{ opacity: 0, x: -20 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    transition={{ duration: 0.5, delay: 1.2 }}
+                    className="space-y-2"
+                  >
+                    <Label 
+                      htmlFor="password" 
+                      className="text-gray-700 font-medium"
+                    >
+                      Password
+                    </Label>
+                    <div className="relative">
+                      <Lock className="absolute left-3 top-3 h-5 w-5 text-gray-400" />
+                      <Input
+                        id="password"
+                        type={showPassword ? "text" : "password"}
+                        placeholder="Enter your password"
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        className="pl-10 pr-10 h-12 rounded-xl border-2 border-gray-200 focus:border-classhive-blue focus:ring-classhive-blue/20 focus:shadow-lg transition-all duration-300 bg-white/80"
+                        required
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword(!showPassword)}
+                        className="absolute right-3 top-3 text-gray-400 hover:text-gray-600 transition-colors"
+                      >
+                        {showPassword ? (
+                          <EyeOff className="h-5 w-5" />
+                        ) : (
+                          <Eye className="h-5 w-5" />
+                        )}
+                      </button>
+                    </div>
+                  </motion.div>
+
+                  {/* Remember Me & Forgot Password */}
+                  <motion.div
+                    initial={{ opacity: 0, y: 20 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.5, delay: 1.4 }}
+                    className="flex items-center justify-between"
+                  >
+                    <div className="flex items-center space-x-2">
+                      <Checkbox 
+                        id="remember"
+                        checked={rememberMe}
+                        onCheckedChange={setRememberMe}
+                        className="border-gray-300 data-[state=checked]:bg-classhive-blue data-[state=checked]:border-classhive-blue"
+                      />
+                      <Label 
+                        htmlFor="remember" 
+                        className="text-sm text-gray-600"
+                      >
+                        Remember me
+                      </Label>
+                    </div>
+                    
+                    <motion.button
+                      type="button"
+                      onClick={() => setShowForgotModal(true)}
+                      className="text-sm text-classhive-blue hover:text-classhive-navy transition-colors font-medium"
+                      whileHover={{ scale: 1.05 }}
+                      whileTap={{ scale: 0.95 }}
+                    >
+                      Forgot Password?
+                    </motion.button>
+                  </motion.div>
+
+                  {/* Login Button - Updated with modern styling */}
+                  <motion.div
+                    initial={{ opacity: 0, y: 20 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.5, delay: 1.6 }}
+                  >
+                    <motion.div
+                      whileHover={{ scale: 1.02, boxShadow: "0 10px 30px rgba(59, 130, 246, 0.3)" }}
+                      whileTap={{ scale: 0.98 }}
+                      transition={{ type: "spring", stiffness: 300, damping: 20 }}
+                    >
+                      <Button
+                        type="submit"
+                        disabled={loading}
+                        className="w-full h-12 rounded-xl bg-gradient-to-r from-classhive-blue to-classhive-green hover:from-blue-600 hover:to-green-600 text-white font-semibold shadow-lg hover:shadow-xl transition-all duration-300 overflow-hidden relative group"
+                      >
+                        {/* Ripple effect */}
+                        <motion.div
+                          className="absolute inset-0 bg-white/20 rounded-xl"
+                          initial={{ scale: 0, opacity: 0 }}
+                          whileTap={{ scale: 2, opacity: [0, 1, 0] }}
+                          transition={{ duration: 0.4 }}
+                        />
+                        
+                        {/* Button content */}
+                        <div className="relative z-10 flex items-center justify-center">
+                          {loading ? (
+                            <motion.div
+                              animate={{ rotate: 360 }}
+                              transition={{ duration: 1, repeat: Infinity, ease: "linear" }}
+                              className="w-5 h-5 border-2 border-white border-t-transparent rounded-full"
+                            />
+                          ) : (
+                            "Sign In"
+                          )}
+                        </div>
+                        
+                        {/* Hover glow effect */}
+                        <motion.div
+                          className="absolute inset-0 bg-gradient-to-r from-blue-400/20 to-green-400/20 rounded-xl"
+                          initial={{ opacity: 0 }}
+                          whileHover={{ opacity: 1 }}
+                          transition={{ duration: 0.3 }}
+                        />
+                      </Button>
+                    </motion.div>
+                  </motion.div>
+                </form>
+
+                {/* Additional Options */}
+                <motion.div
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  transition={{ duration: 0.5, delay: 1.8 }}
+                  className="mt-8 text-center"
+                >
+                  <p className="text-sm text-gray-600">
+                    Don't have an account?{" "}
+                    <motion.a
+                      href="#"
+                      className="text-classhive-blue hover:text-classhive-navy transition-colors font-medium"
+                      whileHover={{ scale: 1.05 }}
+                      whileTap={{ scale: 0.95 }}
+                    >
+                      Contact Administrator
+                    </motion.a>
+                  </p>
+                </motion.div>
+              </CardContent>
+            </Card>
+          </motion.div>
+        </motion.div>
+      </div>
+
+      {/* Forgot Password Modal */}
+      <ForgotPasswordModal 
+        isOpen={showForgotModal}
+        onClose={() => setShowForgotModal(false)}
+      />
+    </>
+  );
+}
