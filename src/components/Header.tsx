@@ -1,9 +1,9 @@
-import { useState } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import { ChevronDown, Settings, LogOut, Calendar } from "lucide-react";
 import { Button } from "./ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "./ui/dropdown-menu";
-import logoImage from 'figma:asset/8846fe07339637756c6807ce3f8a4a3c9f7dbf3e.png';
+import logoImage from "../assets/8846fe07339637756c6807ce3f8a4a3c9f7dbf3e.png";
 
 interface HeaderProps {
   currentUser: string;
@@ -11,15 +11,66 @@ interface HeaderProps {
 }
 
 export default function Header({ currentUser, pageTitle = "Dashboard" }: HeaderProps) {
-  const [selectedYear, setSelectedYear] = useState("2025-2026");
+  const [selectedYearId, setSelectedYearId] = useState<number | null>(null);
   const [showYearDropdown, setShowYearDropdown] = useState(false);
+  const [academicYears, setAcademicYears] = useState<{ id: number; name: string }[]>([]);
+  const [loadingYears, setLoadingYears] = useState(false);
 
-  const academicYears = [
-    "2025-2026",
-    "2024-2025", 
-    "2023-2024",
-    "2022-2023"
-  ];
+  const BASE_URL = (import.meta as any).env.VITE_API_BASE_URL || "";
+  const getAuthToken = () => localStorage.getItem("authToken") || "";
+  const fetchedOnceRef = useRef(false);
+
+  const fetchYears = useCallback(async () => {
+    if (fetchedOnceRef.current) return; // avoid duplicate initial calls
+    if (!BASE_URL) return;
+    const token = getAuthToken();
+    if (!token) return;
+    try {
+      fetchedOnceRef.current = true;
+      setLoadingYears(true);
+      const res = await fetch(`${BASE_URL}/academic_year/get_acadmic_year`, {
+        method: 'GET',
+        headers: {
+          accept: 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data?.detail || data?.message || 'Failed to fetch academic years');
+      const list = Array.isArray(data?.data) ? data.data : [];
+      const mapped = list.map((y: any) => ({ id: Number(y.id), name: String(y.name) }));
+      setAcademicYears(mapped);
+      const currentId = Number(data?.current_academic_year);
+      if (Number.isFinite(currentId) && mapped.some(y => y.id === currentId)) {
+        setSelectedYearId(currentId);
+      } else if (mapped.length > 0) {
+        setSelectedYearId(mapped[0].id);
+      }
+    } catch (e) {
+      // silently fail; leave list empty
+    } finally {
+      setLoadingYears(false);
+    }
+  }, [BASE_URL]);
+
+  // Fetch academic years on mount (if token already exists)
+  useEffect(() => {
+    void fetchYears();
+  }, [fetchYears]);
+
+  // Re-fetch when token is set post-login
+  useEffect(() => {
+    const onTokenSet = () => {
+      // Only fetch if we haven't fetched yet (e.g., token set after initial mount)
+      if (!fetchedOnceRef.current) {
+        void fetchYears();
+      }
+    };
+    window.addEventListener('auth:token-set', onTokenSet);
+    return () => window.removeEventListener('auth:token-set', onTokenSet);
+  }, [fetchYears]);
+
+  const selectedYearName = academicYears.find(y => y.id === selectedYearId)?.name || 'Select Year';
 
   const handleLogout = () => {
     // Handle logout logic here
@@ -69,7 +120,7 @@ export default function Header({ currentUser, pageTitle = "Dashboard" }: HeaderP
               className="flex items-center space-x-2 bg-classhive-light-blue border-classhive-blue/20 text-classhive-navy hover:bg-classhive-blue hover:text-white transition-all duration-200"
             >
               <Calendar className="w-4 h-4" />
-              <span className="font-mono text-sm hidden sm:inline">{selectedYear}</span>
+              <span className="font-mono text-sm hidden sm:inline">{selectedYearName}</span>
               <span className="font-mono text-sm sm:hidden">AY</span>
               <ChevronDown className={`w-4 h-4 transition-transform duration-200 ${showYearDropdown ? 'rotate-180' : ''}`} />
             </Button>
@@ -85,20 +136,23 @@ export default function Header({ currentUser, pageTitle = "Dashboard" }: HeaderP
                 >
                   {academicYears.map((year) => (
                     <motion.button
-                      key={year}
+                      key={year.id}
                       onClick={() => {
-                        setSelectedYear(year);
+                        setSelectedYearId(year.id);
                         setShowYearDropdown(false);
                       }}
                       className={`w-full px-4 py-3 text-left font-mono text-sm hover:bg-classhive-light-blue transition-colors ${
-                        year === selectedYear ? 'bg-classhive-light-blue text-classhive-blue' : 'text-gray-700'
+                        year.id === selectedYearId ? 'bg-classhive-light-blue text-classhive-blue' : 'text-gray-700'
                       }`}
                       whileHover={{ backgroundColor: '#dbeafe' }}
                       whileTap={{ scale: 0.98 }}
                     >
-                      {year}
+                      {year.name}
                     </motion.button>
                   ))}
+                  {loadingYears && academicYears.length === 0 && (
+                    <div className="px-4 py-3 text-sm text-gray-500">Loading…</div>
+                  )}
                 </motion.div>
               )}
             </AnimatePresence>

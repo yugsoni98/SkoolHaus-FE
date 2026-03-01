@@ -358,10 +358,11 @@ export default function UnifiedDashboard({ currentUser, onLogout, permissions, d
         'dashboard': 'dashboard',
         'institute-management': 'Institute Management',
         'role-management': 'Role Management',
-        'academic-year': 'academic-year',
+        'academic-year': 'Academic Year',
         'students': 'students',
         'teachers': 'teachers',
-        'classes': 'classes',
+        'classes': 'School Course',
+        'school-course': 'School Course',
         'sections': 'sections',
         'subjects': 'subjects',
         'exams-results': 'exams',
@@ -924,6 +925,12 @@ export default function UnifiedDashboard({ currentUser, onLogout, permissions, d
         onToggleSidebar={toggleSidebar}
         sidebarCollapsed={sidebarCollapsed}
         isMobile={isMobile}
+        canSetCurrentAcademicYear={(() => {
+          try {
+            const mods = getModulePermissions("Academic Year");
+            return Array.isArray(mods) && mods.some((m: any) => m?.id === 17 || m?.name === 'Set Current Academic Year');
+          } catch { return true; }
+        })()}
       />
 
       {/* Layout Container */}
@@ -953,14 +960,14 @@ export default function UnifiedDashboard({ currentUser, onLogout, permissions, d
             <InstituteCards sub_modules={getModulePermissions("Institute Management")} />
           ) : activeModule === "Role Management" ? (
             <RoleManagement sub_modules={getModulePermissions("Role Management")} />
-          ) : activeModule === "academic-year" ? (
-            <AcademicYearManagement sub_modules={getModulePermissions("academic-year")} />
-          ) : activeModule === "classes" ? (
-            <ClassManagement sub_modules={getModulePermissions("classes")} />
-          ) : activeModule === "sections" ? (
-            <SectionManagement sub_modules={getModulePermissions("sections")} />
-          ) : activeModule === "subjects" ? (
-            <SubjectManagement sub_modules={getModulePermissions("subjects")} />
+          ) : activeModule === "Academic Year" ? (
+            <AcademicYearManagement sub_modules={getModulePermissions("Academic Year")} />
+          ) : activeModule === "School Course" ? (
+            <ClassManagement sub_modules={getModulePermissions("School Course")} />
+          ) : activeModule === "Section" ? (
+            <SectionManagement sub_modules={getModulePermissions("Section")} />
+          ) : activeModule === "Subject" ? (
+            <SubjectManagement sub_modules={getModulePermissions("Subject")} />
           ) : activeModule === "students" ? (
             <StudentManagement />
           ) : (

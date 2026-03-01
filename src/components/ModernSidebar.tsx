@@ -31,6 +31,8 @@ interface ModernSidebarProps {
   isMobile: boolean;
   userRole?: number;
   permissions?: string[]; // Array of permission strings
+  instituteName?: string;
+  instituteLogo?: string; // base64 or data URL
 }
 
 interface NavigationItem {
@@ -46,8 +48,19 @@ export default function ModernSidebar({
   onToggleCollapse, 
   isMobile,
   permissions = [],
+  instituteName,
+  instituteLogo,
 }: ModernSidebarProps) {
   const [hoveredItem, setHoveredItem] = useState<string | null>(null);
+  const [logoError, setLogoError] = useState(false);
+  const nameToShow = (instituteName || localStorage.getItem('institute_name') || 'Springfield Academy').toString();
+  const rawLogo = (instituteLogo || localStorage.getItem('institute_logo') || '').toString();
+  const toImageSrc = (val: string) => {
+    const s = (val || '').trim();
+    if (!s) return '';
+    return s.startsWith('data:image') ? s : `data:image/png;base64,${s}`;
+  };
+  const logoSrc = toImageSrc(rawLogo);
   const toSlug = (label: string) =>
     label
       .toLowerCase()
@@ -60,12 +73,12 @@ export default function ModernSidebar({
     { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
     { id: "Institute Management", label: "Institute", icon: Building2 },
     { id: "Role Management", label: "Role Management", icon: Shield },
-    { id: "academic-year", label: "Academic Year", icon: CalendarDays },
+    { id: "Academic Year", label: "Academic Year", icon: CalendarDays },
     { id: "students", label: "Students", icon: Users },
     { id: "teachers", label: "HR", icon: UserCheck },
-    { id: "classes", label: "Classes", icon: BookOpenCheck },
-    { id: "sections", label: "Sections", icon: Grid3x3 },
-    { id: "subjects", label: "Subjects", icon: BookOpen },
+    { id: "School Course", label: "Classes", icon: BookOpenCheck },
+    { id: "Section", label: "Sections", icon: Grid3x3 },
+    { id: "Subject", label: "Subjects", icon: BookOpen },
     { id: "exams", label: "Exams & Results", icon: GraduationCap },
     { id: "assignments", label: "Assignments", icon: ClipboardList },
     { id: "transport", label: "Transport", icon: Bus },
@@ -121,7 +134,7 @@ export default function ModernSidebar({
         transition={{ duration: 0.3, ease: "easeInOut" }}
       >
         <div className="flex flex-col h-full overflow-hidden">
-          {/* School Branding */}
+          {/* Institute Branding */}
           <div className="border-b border-gray-200/80 p-4">
             {!isCollapsed ? (
               <motion.div
@@ -129,11 +142,20 @@ export default function ModernSidebar({
                 animate={{ opacity: 1 }}
                 className="flex items-center gap-3"
               >
-                <div className="w-10 h-10 rounded-full bg-gradient-to-br from-classhive-orange to-classhive-blue flex items-center justify-center animate-logo-gentle-glow">
-                  <School className="w-6 h-6 text-white" />
-                </div>
+                {logoSrc && !logoError ? (
+                  <img
+                    src={logoSrc}
+                    alt="Institute Logo"
+                    className="w-10 h-10 rounded-full object-cover border border-gray-200"
+                    onError={() => setLogoError(true)}
+                  />
+                ) : (
+                  <div className="w-10 h-10 rounded-full bg-gradient-to-br from-classhive-orange to-classhive-blue flex items-center justify-center animate-logo-gentle-glow">
+                    <School className="w-6 h-6 text-white" />
+                  </div>
+                )}
                 <div className="flex-1 min-w-0">
-                  <h2 className="font-semibold text-gray-900 truncate">Springfield Academy</h2>
+                  <h2 className="font-semibold text-gray-900 truncate">{nameToShow}</h2>
                   <p className="text-xs text-gray-500 truncate">Excellence in Education</p>
                 </div>
               </motion.div>
@@ -143,9 +165,18 @@ export default function ModernSidebar({
                 animate={{ opacity: 1 }}
                 className="flex justify-center"
               >
-                <div className="w-8 h-8 rounded-full bg-gradient-to-br from-classhive-orange to-classhive-blue flex items-center justify-center animate-logo-gentle-glow">
-                  <School className="w-5 h-5 text-white" />
-                </div>
+                {logoSrc && !logoError ? (
+                  <img
+                    src={logoSrc}
+                    alt="Institute Logo"
+                    className="w-8 h-8 rounded-full object-cover border border-gray-200"
+                    onError={() => setLogoError(true)}
+                  />
+                ) : (
+                  <div className="w-8 h-8 rounded-full bg-gradient-to-br from-classhive-orange to-classhive-blue flex items-center justify-center animate-logo-gentle-glow">
+                    <School className="w-5 h-5 text-white" />
+                  </div>
+                )}
               </motion.div>
             )}
           </div>

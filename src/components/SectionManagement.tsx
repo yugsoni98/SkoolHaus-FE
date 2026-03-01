@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import React, { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import { 
   Grid3x3, 
@@ -22,8 +22,12 @@ import { Switch } from "./ui/switch";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "./ui/dialog";
 import { Label } from "./ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
+import { Checkbox } from "./ui/checkbox";
+import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "./ui/command";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "./ui/alert-dialog";
-import { toast } from "sonner@2.0.3";
+import { toast } from "sonner";
+import { apiFetch } from "../utils/api";
 import Pagination from "./Pagination";
 import FilterDrawer, { FilterButton, FilterOption, FilterValues } from "./FilterDrawer";
 
@@ -37,8 +41,9 @@ interface ClassData {
 interface SectionData {
   id: string;
   name: string;
-  classId: string;
+  classId: string; // primary course/class ID used in current UI
   className: string;
+  courseIds?: string[]; // multi-select courses to support new API
   status: 'Active' | 'Inactive';
   studentCount: number;
   capacity: number;
@@ -48,47 +53,7 @@ interface SectionData {
   updatedAt: string;
 }
 
-const mockClasses: ClassData[] = [
-  { id: "1", name: "Class 1", code: "C1", status: "Active" },
-  { id: "2", name: "Class 2", code: "C2", status: "Active" },
-  { id: "3", name: "Class 3", code: "C3", status: "Active" },
-  { id: "4", name: "Class 4", code: "C4", status: "Active" },
-  { id: "5", name: "Class 5", code: "C5", status: "Active" },
-  { id: "6", name: "Class 6", code: "C6", status: "Inactive" }
-];
-
-const mockSections: SectionData[] = [
-  {
-    id: "1", name: "Section A", classId: "1", className: "Class 1", status: "Active",
-    studentCount: 20, capacity: 25, teacherId: "t1", teacherName: "Mrs. Smith",
-    createdAt: "2024-01-15", updatedAt: "2024-03-10"
-  },
-  {
-    id: "2", name: "Section B", classId: "1", className: "Class 1", status: "Active",
-    studentCount: 22, capacity: 25, teacherId: "t2", teacherName: "Mr. Johnson",
-    createdAt: "2024-01-15", updatedAt: "2024-03-10"
-  },
-  {
-    id: "3", name: "Section A", classId: "2", className: "Class 2", status: "Active",
-    studentCount: 18, capacity: 25, teacherId: "t3", teacherName: "Ms. Davis",
-    createdAt: "2024-01-15", updatedAt: "2024-03-10"
-  },
-  {
-    id: "4", name: "Section B", classId: "2", className: "Class 2", status: "Active",
-    studentCount: 20, capacity: 25, teacherId: "t4", teacherName: "Mr. Wilson",
-    createdAt: "2024-01-15", updatedAt: "2024-03-10"
-  },
-  {
-    id: "5", name: "Section A", classId: "3", className: "Class 3", status: "Active",
-    studentCount: 23, capacity: 25, teacherId: "t5", teacherName: "Mrs. Brown",
-    createdAt: "2024-01-15", updatedAt: "2024-03-10"
-  },
-  {
-    id: "6", name: "Section B", classId: "3", className: "Class 3", status: "Active",
-    studentCount: 22, capacity: 25, teacherId: "t6", teacherName: "Mr. Lee",
-    createdAt: "2024-01-15", updatedAt: "2024-03-10"
-  }
-];
+// All data is loaded from the server; no local mocks
 
 const filterOptions: FilterOption[] = [
   {
@@ -120,33 +85,140 @@ const filterOptions: FilterOption[] = [
   }
 ];
 
-export default function SectionManagement() {
-  const [classes] = useState<ClassData[]>(mockClasses);
-  const [sections, setSections] = useState<SectionData[]>(mockSections);
+interface SectionManagementProps { sub_modules?: any[] }
+
+export default function SectionManagement({ sub_modules }: SectionManagementProps) {
+  const BASE_URL = (import.meta as any).env.VITE_API_BASE_URL || "";
+  const [classes, setClasses] = useState<ClassData[]>([]);
+  const [sections, setSections] = useState<SectionData[]>([]);
   const [searchTerm, setSearchTerm] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
   const [itemsPerPage, setItemsPerPage] = useState(10);
+  const [loading, setLoading] = useState(false);
+  const [totalItems, setTotalItems] = useState(0);
+  const [totalPagesApi, setTotalPagesApi] = useState<number | null>(null);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [editingSection, setEditingSection] = useState<SectionData | null>(null);
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
   const [isFilterOpen, setIsFilterOpen] = useState(false);
   const [filters, setFilters] = useState<FilterValues>({});
-  const [expandedClasses, setExpandedClasses] = useState<Set<string>>(new Set(['1', '2', '3']));
+  const [expandedClasses, setExpandedClasses] = useState<Set<string>>(new Set());
   const [viewMode, setViewMode] = useState<'grouped' | 'list'>('grouped');
 
-  // Apply filters and search
-  const getFilteredSections = () => {
-    return sections.filter(section => {
-      // Search filter
-      if (searchTerm) {
-        const searchLower = searchTerm.toLowerCase();
-        if (!section.name.toLowerCase().includes(searchLower) &&
-            !section.className.toLowerCase().includes(searchLower) &&
-            !section.teacherName?.toLowerCase().includes(searchLower)) {
-          return false;
+  // Debug: log sub_modules prop
+  useEffect(() => {
+    // eslint-disable-next-line no-console
+    console.log('SectionManagement sub_modules:', sub_modules);
+  }, [sub_modules]);
+
+  // Permissions: 22 Add Section, 23 View Section, 24 Edit Section, 25 Delete Section
+  const canAdd = Array.isArray(sub_modules) && sub_modules.some((m) => m.id === 22 || m.name === 'Add Section');
+  const canView = Array.isArray(sub_modules) && sub_modules.some((m) => m.id === 23 || m.name === 'View Section');
+  const canEdit = Array.isArray(sub_modules) && sub_modules.some((m) => m.id === 24 || m.name === 'Edit Section');
+  const canDelete = Array.isArray(sub_modules) && sub_modules.some((m) => m.id === 25 || m.name === 'Delete Section');
+
+  // Debounce search input
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedSearch(searchTerm.trim()), 500);
+    return () => clearTimeout(t);
+  }, [searchTerm]);
+
+  // Load sections depending on view: grouped (all, limit -1) vs list (paginated)
+  useEffect(() => {
+    if (!canView) {
+      setLoading(false);
+      setSections([]);
+      setTotalItems(0);
+      return;
+    }
+    void loadSections({ grouped: viewMode === 'grouped' });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [viewMode, currentPage, itemsPerPage, debouncedSearch, canView]);
+
+  const statusToLabel = (s: number | string | undefined): 'Active' | 'Inactive' => {
+    if (typeof s === 'number') return s === 1 ? 'Active' : 'Inactive';
+    return s === 'Active' ? 'Active' : 'Inactive';
+  };
+
+  async function loadSections(opts?: { grouped?: boolean }) {
+    try {
+      setLoading(true);
+      const grouped = Boolean(opts?.grouped);
+      const body: any = {
+        page: grouped ? 1 : currentPage,
+        limit: grouped ? -1 : itemsPerPage,
+        subtag: grouped ? null : (debouncedSearch ? debouncedSearch : null),
+      };
+      const res = await apiFetch(`${BASE_URL}/course/get_section`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data?.message || data?.detail || 'Failed to load sections');
+      const items: any[] = Array.isArray(data?.sections)
+        ? data.sections
+        : Array.isArray(data?.data)
+          ? data.data
+          : [];
+      const mapped: SectionData[] = items.map((it: any) => ({
+        id: String(it.id ?? it._id ?? crypto.randomUUID()),
+        name: String(it.name ?? 'Untitled'),
+        classId: String(it.course_id ?? ''),
+        className: String(it.course_name ?? ''),
+        status: statusToLabel(it.status),
+        studentCount: Number(it.student_count ?? 0),
+        capacity: Number(it.capacity ?? 0),
+        createdAt: String(it.created_at ?? new Date().toISOString()),
+        updatedAt: String(it.updated_at ?? new Date().toISOString()),
+        courseIds: it.course_id != null ? [String(it.course_id)] : [],
+      }));
+      setSections(mapped);
+
+      // Derive classes for grouped view
+      const uniqueClasses = new Map<string, ClassData>();
+      for (const s of mapped) {
+        if (!uniqueClasses.has(s.classId)) {
+          uniqueClasses.set(s.classId, {
+            id: s.classId,
+            name: s.className || `Class ${s.classId}`,
+            code: '',
+            status: 'Active',
+          } as any);
         }
       }
+      setClasses(Array.from(uniqueClasses.values()));
 
+      if (grouped) {
+        // No pagination in grouped view
+        setTotalPagesApi(null);
+        setTotalItems(items.length);
+      } else {
+        const pagesRaw: any = (data?.total ?? data?.total_pages ?? data?.totalPages);
+        const totalPagesFromApi: number | undefined = typeof pagesRaw === 'number' ? Math.abs(pagesRaw) : undefined;
+        if (typeof totalPagesFromApi === 'number' && totalPagesFromApi > 0) {
+          setTotalPagesApi(totalPagesFromApi);
+          setTotalItems(totalPagesFromApi * itemsPerPage);
+        } else {
+          setTotalPagesApi(null);
+          setTotalItems(items.length);
+        }
+      }
+    } catch (e: any) {
+      toast.error(e?.message || 'Failed to load sections');
+      setSections([]);
+      setClasses([]);
+      setTotalPagesApi(null);
+      setTotalItems(0);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  // Apply filters and search (client-side refinement on the current page)
+  const getFilteredSections = () => {
+    return sections.filter(section => {
       // Apply additional filters
       if (filters.name && !section.name.toLowerCase().includes(filters.name.toLowerCase())) {
         return false;
@@ -168,7 +240,8 @@ export default function SectionManagement() {
   const filteredSections = getFilteredSections();
   
   // Group sections by class for grouped view
-  const groupedSections = filteredSections.reduce((acc, section) => {
+  const groupedSource = viewMode === 'grouped' ? filteredSections : filteredSections;
+  const groupedSections = groupedSource.reduce((acc, section) => {
     if (!acc[section.classId]) {
       acc[section.classId] = {
         class: classes.find(c => c.id === section.classId)!,
@@ -179,10 +252,11 @@ export default function SectionManagement() {
     return acc;
   }, {} as Record<string, { class: ClassData; sections: SectionData[] }>);
 
-  // Pagination for list view
-  const totalPages = Math.ceil(filteredSections.length / itemsPerPage);
+  // Pagination for list view (server-driven when available)
+  const safeTotalPagesApi = typeof totalPagesApi === 'number' && totalPagesApi > 0 ? totalPagesApi : null;
+  const totalPages = safeTotalPagesApi ?? Math.ceil(filteredSections.length / itemsPerPage);
   const startIndex = (currentPage - 1) * itemsPerPage;
-  const paginatedSections = filteredSections.slice(startIndex, startIndex + itemsPerPage);
+  const paginatedSections = safeTotalPagesApi ? filteredSections : filteredSections.slice(startIndex, startIndex + itemsPerPage);
 
   // Reset to first page when filters change
   useEffect(() => {
@@ -190,63 +264,95 @@ export default function SectionManagement() {
   }, [searchTerm, filters, itemsPerPage]);
 
   const handleAddSection = () => {
-    setEditingSection(null);
-    setIsDialogOpen(true);
+  if (!canAdd) { toast.error("You don't have permission to add sections"); return; }
+  setEditingSection(null);
+  setIsDialogOpen(true);
   };
 
   const handleEditSection = (section: SectionData, e: React.MouseEvent) => {
     e.stopPropagation();
-    setEditingSection(section);
-    setIsDialogOpen(true);
+  if (!canEdit) { toast.error("You don't have permission to edit sections"); return; }
+  setEditingSection(section);
+  setIsDialogOpen(true);
   };
 
   const handleDeleteClick = (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    setDeleteConfirmId(id);
+  if (!canDelete) { toast.error("You don't have permission to delete sections"); return; }
+  setDeleteConfirmId(id);
   };
 
-  const handleDeleteConfirm = () => {
-    if (deleteConfirmId) {
-      setSections(prev => prev.filter(section => section.id !== deleteConfirmId));
-      toast.success("Section deleted successfully");
-      setDeleteConfirmId(null);
-    }
-  };
-
-  const handleSaveSection = (sectionData: Partial<SectionData>) => {
-    if (editingSection) {
-      // Update existing section
-      setSections(prev => prev.map(section => 
-        section.id === editingSection.id 
-          ? { 
-              ...section, 
-              ...sectionData, 
-              className: classes.find(c => c.id === sectionData.classId)?.name || section.className,
-              updatedAt: new Date().toISOString().split('T')[0] 
-            }
-          : section
-      ));
-      toast.success("Section updated successfully");
-    } else {
-      // Add new section
-      const selectedClass = classes.find(c => c.id === sectionData.classId);
-      const newSection: SectionData = {
-        id: Date.now().toString(),
-        name: sectionData.name || "",
-        classId: sectionData.classId || "",
-        className: selectedClass?.name || "",
-        status: sectionData.status || "Active",
-        studentCount: sectionData.studentCount || 0,
-        capacity: sectionData.capacity || 25,
-        teacherId: sectionData.teacherId,
-        teacherName: sectionData.teacherName,
-        createdAt: new Date().toISOString().split('T')[0],
-        updatedAt: new Date().toISOString().split('T')[0]
+  const handleDeleteConfirm = async () => {
+    if (!deleteConfirmId) return;
+    try {
+  const section = sections.find(s => s.id === deleteConfirmId);
+      const coursesIds: number[] = (section?.courseIds && section.courseIds.length > 0
+        ? section.courseIds
+        : section?.classId ? [section.classId] : [])
+        .map((x) => Number(x))
+        .filter((n) => !Number.isNaN(n));
+      const payload = {
+        id: Number(deleteConfirmId),
+        name: section?.name ?? "",
+        capacity: section?.capacity ?? 0,
+        status: 0,
+        courses: coursesIds,
       };
-      setSections(prev => [...prev, newSection]);
-      toast.success("Section created successfully");
+      const BASE_URL = (import.meta as any).env.VITE_API_BASE_URL || "";
+      const res = await apiFetch(`${BASE_URL}/course/add_section`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify(payload),
+      });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data?.message || data?.detail || 'Delete failed');
+  toast.success(data?.message || "Section deleted successfully");
+  await loadSections({ grouped: viewMode === 'grouped' });
+      setDeleteConfirmId(null);
+    } catch (e: any) {
+      toast.error(e?.message || 'Failed to delete section');
     }
-    setIsDialogOpen(false);
+  };
+
+  const handleSaveSection = async (sectionData: Partial<SectionData>) => {
+    try {
+      const BASE_URL = (import.meta as any).env.VITE_API_BASE_URL || "";
+      const isUpdate = Boolean(editingSection?.id);
+      const effectiveCourseIds = isUpdate
+        ? (editingSection?.courseIds && editingSection.courseIds.length > 0
+            ? editingSection.courseIds
+            : editingSection?.classId
+              ? [editingSection.classId]
+              : [])
+        : ((sectionData as any).courseIds || []);
+      const coursesIds: number[] = (Array.isArray(effectiveCourseIds) ? effectiveCourseIds : [])
+        .map((x: string) => Number(x))
+        .filter((n: number) => !Number.isNaN(n));
+      const statusValue = sectionData.status === 'Inactive' ? 2 : 1;
+      const payload = {
+        id: isUpdate ? Number(editingSection!.id) : null,
+        name: sectionData.name || "",
+        capacity: sectionData.capacity ?? 25,
+        status: statusValue,
+        courses: coursesIds,
+      };
+      const res = await apiFetch(`${BASE_URL}/course/add_section`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data?.message || data?.detail || 'Save failed');
+      if (isUpdate) {
+        toast.success(data?.message || "Section updated successfully");
+      } else {
+        toast.success(data?.message || "Section created successfully");
+      }
+      await loadSections({ grouped: viewMode === 'grouped' });
+      setIsDialogOpen(false);
+    } catch (e: any) {
+      toast.error(e?.message || 'Failed to save section');
+    }
   };
 
   const toggleClassExpansion = (classId: string) => {
@@ -335,7 +441,17 @@ export default function SectionManagement() {
       </div>
 
       {/* Content */}
-      {viewMode === 'grouped' ? (
+      {!canView && (
+        <div className="bg-yellow-50 text-yellow-800 border border-yellow-200 rounded-xl p-4 mb-4">
+          You don't have permission to view sections.
+        </div>
+      )}
+      {canView && loading && (
+        <div className="flex items-center justify-center py-10">
+          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-classhive-blue"></div>
+        </div>
+      )}
+      {canView && viewMode === 'grouped' ? (
         <GroupedView 
           groupedSections={groupedSections}
           expandedClasses={expandedClasses}
@@ -343,22 +459,28 @@ export default function SectionManagement() {
           onEditSection={handleEditSection}
           onDeleteSection={handleDeleteClick}
           formatDate={formatDate}
+          canEdit={canEdit}
+          canDelete={canDelete}
         />
       ) : (
         <>
+          {canView && (
           <ListView 
             sections={paginatedSections}
             onEditSection={handleEditSection}
             onDeleteSection={handleDeleteClick}
             formatDate={formatDate}
+            canEdit={canEdit}
+            canDelete={canDelete}
           />
+          )}
           
           {/* Pagination */}
-          {filteredSections.length > 0 && (
+      {totalItems > 0 && (
             <Pagination
               currentPage={currentPage}
               totalPages={totalPages}
-              totalItems={filteredSections.length}
+        totalItems={totalItems}
               itemsPerPage={itemsPerPage}
               onPageChange={setCurrentPage}
               onItemsPerPageChange={setItemsPerPage}
@@ -369,7 +491,7 @@ export default function SectionManagement() {
       )}
 
       {/* Empty State */}
-      {filteredSections.length === 0 && (
+  {canView && !loading && filteredSections.length === 0 && (
         <div className="text-center py-12">
           <div className="w-16 h-16 bg-gray-100 rounded-2xl flex items-center justify-center mx-auto mb-4">
             <Grid3x3 className="w-8 h-8 text-gray-400" />
@@ -380,7 +502,7 @@ export default function SectionManagement() {
               ? "Try adjusting your search or filter criteria" 
               : "Get started by adding your first section"}
           </p>
-          {!searchTerm && getActiveFilterCount() === 0 && (
+          {!searchTerm && getActiveFilterCount() === 0 && canAdd && (
             <Button
               onClick={handleAddSection}
               className="bg-gradient-to-r from-classhive-orange to-classhive-blue text-white"
@@ -393,7 +515,8 @@ export default function SectionManagement() {
       )}
 
       {/* Floating Action Button */}
-      <motion.div
+  {canAdd && (
+  <motion.div
         className="fixed bottom-6 right-6 z-50"
         initial={{ scale: 0 }}
         animate={{ scale: 1 }}
@@ -407,6 +530,7 @@ export default function SectionManagement() {
           <Plus className="w-6 h-6" />
         </Button>
       </motion.div>
+  )}
 
       {/* Filter Drawer */}
       <FilterDrawer
@@ -463,6 +587,8 @@ interface GroupedViewProps {
   onEditSection: (section: SectionData, e: React.MouseEvent) => void;
   onDeleteSection: (id: string, e: React.MouseEvent) => void;
   formatDate: (date: string) => string;
+  canEdit: boolean;
+  canDelete: boolean;
 }
 
 function GroupedView({ 
@@ -471,7 +597,9 @@ function GroupedView({
   onToggleClass, 
   onEditSection, 
   onDeleteSection, 
-  formatDate 
+  formatDate,
+  canEdit,
+  canDelete,
 }: GroupedViewProps) {
   return (
     <div className="space-y-4">
@@ -521,13 +649,16 @@ function GroupedView({
                   <div className="p-4 pt-0">
                     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                       {sections.map((section) => (
-                        <SectionCard
-                          key={section.id}
-                          section={section}
-                          onEdit={onEditSection}
-                          onDelete={onDeleteSection}
-                          formatDate={formatDate}
-                        />
+                        <React.Fragment key={section.id}>
+                          <SectionCard
+                            section={section}
+                            onEdit={onEditSection}
+                            onDelete={onDeleteSection}
+                            formatDate={formatDate}
+                            canEdit={/* injected below via closure */ canEdit}
+                            canDelete={/* injected below via closure */ canDelete}
+                          />
+                        </React.Fragment>
                       ))}
                     </div>
                   </div>
@@ -547,20 +678,25 @@ interface ListViewProps {
   onEditSection: (section: SectionData, e: React.MouseEvent) => void;
   onDeleteSection: (id: string, e: React.MouseEvent) => void;
   formatDate: (date: string) => string;
+  canEdit: boolean;
+  canDelete: boolean;
 }
 
-function ListView({ sections, onEditSection, onDeleteSection, formatDate }: ListViewProps) {
+function ListView({ sections, onEditSection, onDeleteSection, formatDate, canEdit, canDelete }: ListViewProps) {
   return (
     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 lg:gap-6">
       {sections.map((section) => (
-        <SectionCard
-          key={section.id}
-          section={section}
-          onEdit={onEditSection}
-          onDelete={onDeleteSection}
-          formatDate={formatDate}
-          showClassName={true}
-        />
+        <React.Fragment key={section.id}>
+          <SectionCard
+            section={section}
+            onEdit={onEditSection}
+            onDelete={onDeleteSection}
+            formatDate={formatDate}
+            showClassName={true}
+            canEdit={canEdit}
+            canDelete={canDelete}
+          />
+        </React.Fragment>
       ))}
     </div>
   );
@@ -573,9 +709,11 @@ interface SectionCardProps {
   onDelete: (id: string, e: React.MouseEvent) => void;
   formatDate: (date: string) => string;
   showClassName?: boolean;
+  canEdit: boolean;
+  canDelete: boolean;
 }
 
-function SectionCard({ section, onEdit, onDelete, formatDate, showClassName = false }: SectionCardProps) {
+function SectionCard({ section, onEdit, onDelete, formatDate, showClassName = false, canEdit, canDelete }: SectionCardProps) {
   const occupancyPercentage = (section.studentCount / section.capacity) * 100;
   const occupancyColor = occupancyPercentage >= 90 ? 'text-red-600' : 
                         occupancyPercentage >= 75 ? 'text-yellow-600' : 'text-green-600';
@@ -610,13 +748,17 @@ function SectionCard({ section, onEdit, onDelete, formatDate, showClassName = fa
           <div className="flex gap-1">
             <button
               onClick={(e) => onEdit(section, e)}
-              className="w-6 h-6 rounded bg-classhive-light-blue text-classhive-blue hover:bg-classhive-blue hover:text-white transition-colors flex items-center justify-center"
+              disabled={!canEdit}
+              className={`w-6 h-6 rounded transition-colors flex items-center justify-center ${canEdit ? 'bg-classhive-light-blue text-classhive-blue hover:bg-classhive-blue hover:text-white' : 'bg-gray-100 text-gray-400 cursor-not-allowed'}`}
+              title={canEdit ? 'Edit' : 'No permission'}
             >
               <Edit className="w-3 h-3" />
             </button>
             <button
               onClick={(e) => onDelete(section.id, e)}
-              className="w-6 h-6 rounded bg-red-50 text-red-500 hover:bg-red-500 hover:text-white transition-colors flex items-center justify-center"
+              disabled={!canDelete}
+              className={`w-6 h-6 rounded transition-colors flex items-center justify-center ${canDelete ? 'bg-red-50 text-red-500 hover:bg-red-500 hover:text-white' : 'bg-gray-100 text-gray-400 cursor-not-allowed'}`}
+              title={canDelete ? 'Delete' : 'No permission'}
             >
               <Trash2 className="w-3 h-3" />
             </button>
@@ -671,13 +813,18 @@ interface SectionDialogProps {
 }
 
 function SectionDialog({ open, onOpenChange, sectionData, classes, onSave }: SectionDialogProps) {
+  const BASE_URL = (import.meta as any).env.VITE_API_BASE_URL || "";
+  const isEdit = Boolean(sectionData?.id);
   const [formData, setFormData] = useState({
     name: "",
     classId: "",
     status: "Active" as const,
     capacity: 25,
-    teacherName: ""
+    teacherName: "",
+    courseIds: [] as string[]
   });
+  const [courseOptions, setCourseOptions] = useState<{ id: string; name: string }[]>([]);
+  const [loadingCourses, setLoadingCourses] = useState(false);
 
   useEffect(() => {
     if (sectionData) {
@@ -686,7 +833,8 @@ function SectionDialog({ open, onOpenChange, sectionData, classes, onSave }: Sec
         classId: sectionData.classId,
         status: sectionData.status,
         capacity: sectionData.capacity,
-        teacherName: sectionData.teacherName || ""
+        teacherName: sectionData.teacherName || "",
+        courseIds: sectionData.courseIds || (sectionData.classId ? [sectionData.classId] : [])
       });
     } else {
       setFormData({
@@ -694,22 +842,66 @@ function SectionDialog({ open, onOpenChange, sectionData, classes, onSave }: Sec
         classId: "",
         status: "Active",
         capacity: 25,
-        teacherName: ""
+        teacherName: "",
+        courseIds: []
       });
     }
   }, [sectionData]);
+
+  // Fetch course dropdown on dialog open
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    const fetchCourses = async () => {
+      try {
+        setLoadingCourses(true);
+        const res = await apiFetch(`${BASE_URL}/course/course_dd`, {
+          method: 'GET',
+          headers: { accept: 'application/json' },
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data?.message || data?.detail || 'Failed to load courses');
+        const list: any[] = Array.isArray(data)
+          ? data
+          : Array.isArray(data?.courses)
+            ? data.courses
+            : Array.isArray(data?.data)
+              ? data.data
+              : [];
+        const mapped = list.map((it: any) => ({ id: String(it.id ?? it.value ?? it.course_id), name: String(it.name ?? it.label ?? it.course_name ?? 'Untitled') }))
+          .filter((it: any) => it.id && it.name);
+        if (!cancelled) setCourseOptions(mapped);
+      } catch (e: any) {
+        toast.error(e?.message || 'Unable to load courses');
+        if (!cancelled) setCourseOptions([]);
+      } finally {
+        if (!cancelled) setLoadingCourses(false);
+      }
+    };
+    fetchCourses();
+    return () => { cancelled = true; };
+  }, [open, BASE_URL]);
 
   const handleSubmit = () => {
     if (!formData.name.trim()) {
       toast.error("Section name is required");
       return;
     }
-    if (!formData.classId) {
-      toast.error("Please select a class");
+    if (!formData.courseIds || formData.courseIds.length === 0) {
+      toast.error("Please select at least one class");
       return;
     }
 
-    onSave(formData);
+    // For backward compatibility until backend accepts array, pick first as classId/className
+    const firstId = formData.courseIds[0];
+    const firstCourse = courseOptions.find((c) => c.id === firstId);
+    const payload = {
+      ...formData,
+      classId: firstId,
+      className: firstCourse?.name || '',
+    } as any;
+
+    onSave(payload);
   };
 
   return (
@@ -727,19 +919,82 @@ function SectionDialog({ open, onOpenChange, sectionData, classes, onSave }: Sec
 
         <div className="space-y-4">
           <div className="space-y-2">
-            <Label htmlFor="classId">Class *</Label>
-            <Select value={formData.classId} onValueChange={(value) => setFormData(prev => ({ ...prev, classId: value }))}>
-              <SelectTrigger>
-                <SelectValue placeholder="Select a class" />
-              </SelectTrigger>
-              <SelectContent>
-                {classes.filter(c => c.status === 'Active').map((classData) => (
-                  <SelectItem key={classData.id} value={classData.id}>
-                    {classData.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <Label>Classes *</Label>
+            {isEdit ? (
+              <div className="space-y-2">
+                <div className="text-sm text-gray-600">Classes cannot be changed during update.</div>
+                {formData.courseIds.length > 0 && (
+                  <div className="flex flex-wrap gap-2">
+                    {formData.courseIds.map((id) => {
+                      const c = courseOptions.find((x) => x.id === id);
+                      return (
+                        <Badge key={id} className="bg-classhive-light-blue text-classhive-blue">
+                          {c?.name || id}
+                        </Badge>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <>
+                <Popover>
+                  <PopoverTrigger asChild>
+                    <Button variant="outline" className="w-full justify-between">
+                      {formData.courseIds.length > 0
+                        ? `${formData.courseIds.length} selected`
+                        : loadingCourses ? 'Loading...' : 'Select classes'}
+                    </Button>
+                  </PopoverTrigger>
+                  <PopoverContent className="p-0 w-80">
+                    <Command>
+                      <CommandInput placeholder="Search classes..." />
+                      <CommandList>
+                        <CommandEmpty>No classes found.</CommandEmpty>
+                        <CommandGroup>
+                          {courseOptions.map((course) => {
+                            const checked = formData.courseIds.includes(course.id);
+                            return (
+                              <CommandItem
+                                key={course.id}
+                                onSelect={() => {
+                                  setFormData((prev) => {
+                                    const exists = prev.courseIds.includes(course.id);
+                                    return {
+                                      ...prev,
+                                      courseIds: exists
+                                        ? prev.courseIds.filter((id) => id !== course.id)
+                                        : [...prev.courseIds, course.id],
+                                    };
+                                  });
+                                }}
+                              >
+                                <div className="flex items-center gap-2 w-full">
+                                  <Checkbox checked={checked} aria-label={course.name} />
+                                  <span className="truncate">{course.name}</span>
+                                </div>
+                              </CommandItem>
+                            );
+                          })}
+                        </CommandGroup>
+                      </CommandList>
+                    </Command>
+                  </PopoverContent>
+                </Popover>
+                {formData.courseIds.length > 0 && !isEdit && (
+                  <div className="flex flex-wrap gap-2 mt-2">
+                    {formData.courseIds.map((id) => {
+                      const c = courseOptions.find((x) => x.id === id);
+                      return (
+                        <Badge key={id} className="bg-classhive-light-blue text-classhive-blue">
+                          {c?.name || id}
+                        </Badge>
+                      );
+                    })}
+                  </div>
+                )}
+              </>
+            )}
           </div>
 
           <div className="space-y-2">
@@ -764,6 +1019,7 @@ function SectionDialog({ open, onOpenChange, sectionData, classes, onSave }: Sec
             />
           </div>
 
+          {/*
           <div className="space-y-2">
             <Label htmlFor="teacherName">Assigned Teacher</Label>
             <Input
@@ -773,6 +1029,7 @@ function SectionDialog({ open, onOpenChange, sectionData, classes, onSave }: Sec
               placeholder="e.g., Mrs. Smith"
             />
           </div>
+          */}
 
           <div className="space-y-2">
             <Label htmlFor="status">Status</Label>

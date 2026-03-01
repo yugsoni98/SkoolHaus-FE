@@ -3,7 +3,7 @@ import LoginForm from "./components/LoginForm";
 import PasswordReset from "./components/PasswordReset";
 import AcademicYearSetupWizard from "./components/AcademicYearSetupWizard";
 import UnifiedDashboard from "./components/UnifiedDashboard";
-import { Toaster } from "sonner";
+import { Toaster, toast } from "sonner";
 import AnimatedBackground from "./components/AnimatedBackground";
 import { permission } from "process";
 
@@ -32,6 +32,13 @@ export default function App() {
       try {
         const resp = JSON.parse(loginResponse);
         if (resp && resp.user) {
+          // Persist institute branding for sidebar/header
+          if (typeof resp.institute_name !== 'undefined') {
+            localStorage.setItem('institute_name', String(resp.institute_name ?? ''));
+          }
+          if (typeof resp.institute_logo !== 'undefined') {
+            localStorage.setItem('institute_logo', String(resp.institute_logo ?? ''));
+          }
           setCurrentUser({
             ...resp.user,
             acadmic_year_flag: resp.acadmic_year_flag,
@@ -67,6 +74,13 @@ export default function App() {
   const handleLogin = (loginResult: any) => {
     console.log("handleLogin called with:", loginResult);
     if (!loginResult || !loginResult.user) return false;
+    // Save institute branding for use in sidebar/header
+    if (typeof loginResult.institute_name !== 'undefined') {
+      localStorage.setItem('institute_name', String(loginResult.institute_name ?? ''));
+    }
+    if (typeof loginResult.institute_logo !== 'undefined') {
+      localStorage.setItem('institute_logo', String(loginResult.institute_logo ?? ''));
+    }
     setCurrentUser({
       ...loginResult.user,
       acadmic_year_flag: loginResult.acadmic_year_flag,
@@ -77,6 +91,10 @@ export default function App() {
     localStorage.setItem("loginResponse", JSON.stringify(loginResult));
     if (loginResult.token) {
       localStorage.setItem("authToken", loginResult.token);
+      // Notify listeners that the auth token is now available
+      try {
+        window.dispatchEvent(new Event('auth:token-set'));
+      } catch {}
     }
     // Only show password reset if login_flag is 0
     if (loginResult.user.login_flag === 0) {
@@ -96,12 +114,42 @@ export default function App() {
 
   const handleLogout = () => {
     console.log("handleLogout called");
-    setCurrentUser(null);
-    setIsAuthenticated(false);
-    setShowPasswordReset(false);
-    setShowAcademicYearSetup(false);
-    localStorage.removeItem("loginResponse");
-    localStorage.removeItem("authToken");
+    const BASE_URL = (import.meta as any).env.VITE_API_BASE_URL || "";
+    const token = localStorage.getItem("authToken") || "";
+    const doCleanup = () => {
+      setCurrentUser(null);
+      setIsAuthenticated(false);
+      setShowPasswordReset(false);
+      setShowAcademicYearSetup(false);
+      localStorage.removeItem("loginResponse");
+      localStorage.removeItem("authToken");
+      localStorage.removeItem('institute_name');
+      localStorage.removeItem('institute_logo');
+    };
+    // fire-and-forget logout API if we have config and token
+    if (BASE_URL && token) {
+      fetch(`${BASE_URL}/auth/logout`, {
+        method: 'POST',
+        headers: {
+          accept: 'application/json',
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ token }),
+      })
+      .then(async (res) => {
+        let data: any = undefined;
+        try { data = await res.json(); } catch {}
+        if (!res.ok) throw new Error(data?.detail || data?.message || 'Logout failed');
+        toast.success('Logged out successfully');
+      })
+      .catch((e) => {
+        toast.error(e?.message || 'Logout failed');
+      })
+      .finally(() => doCleanup());
+    } else {
+      doCleanup();
+    }
   };
 
   const handlePasswordReset = () => {
@@ -172,10 +220,11 @@ export default function App() {
         'dashboard': 'dashboard',
         'institute-management': 'Institute Management',
         'role-management': 'Role Management',
-        'academic-year': 'academic-year',
+  'academic-year': 'Academic Year',
         'students': 'students',
         'teachers': 'teachers',
-        'classes': 'classes',
+  'classes': 'School Course',
+  'school-course': 'School Course',
         'sections': 'sections',
         'subjects': 'subjects',
         'exams': 'exams',

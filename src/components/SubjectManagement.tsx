@@ -1,910 +1,867 @@
-import { useState, useEffect } from "react";
-import { motion, AnimatePresence } from "motion/react";
+import React, { useState } from "react";
+import { motion } from "motion/react";
 import { 
-  BookOpen, 
-  Plus, 
-  Search, 
-  Edit, 
-  Trash2, 
-  Save,
-  X,
-  AlertCircle,
-  MoreVertical,
+  MoreHorizontal,
+  Edit,
+  Trash2,
+  Users,
   Eye,
-  Filter,
-  Calendar,
-  BookOpenCheck,
-  Grid3x3,
-  Users
+  BookOpen,
+  GraduationCap
 } from "lucide-react";
+import { Plus } from "lucide-react";
 import { Button } from "./ui/button";
-import { Input } from "./ui/input";
-import { Card, CardContent } from "./ui/card";
 import { Badge } from "./ui/badge";
-import { Switch } from "./ui/switch";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "./ui/dialog";
-import { Label } from "./ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
+import { Card, CardContent } from "./ui/card";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "./ui/dropdown-menu";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "./ui/dialog";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "./ui/alert-dialog";
+import { Input } from "./ui/input";
+import { Label } from "./ui/label";
+import { Switch } from "./ui/switch";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
+import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import { Checkbox } from "./ui/checkbox";
-import { toast } from "sonner@2.0.3";
-import Pagination from "./Pagination";
-import FilterDrawer, { FilterButton, FilterOption, FilterValues } from "./FilterDrawer";
-
+// Types and helpers for Subject card
 interface Subject {
   id: string;
   subjectName: string;
+  subjectCode?: string;
   subjectType: 'Mandatory Theory' | 'Mandatory Practical' | 'Optional Theory' | 'Optional Practical';
   course: string;
   sections: string[];
   academicYear: string;
   status: 'Active' | 'Inactive';
+  teachers?: Array<{ id: string; name: string; avatar?: string }>;
+  enrolledCount?: number;
   createdBy: string;
   updatedBy: string;
   createdAt: string;
   updatedAt: string;
 }
 
-interface Course {
-  id: string;
-  name: string;
+interface SubjectCardProps {
+  subject: Subject;
+  onExpand: (subject: Subject) => void;
+  onEdit: (subject: Subject) => void;
+  onDelete: (subjectId: string) => void;
+  onViewRoster: (subject: Subject) => void;
 }
-
-interface Section {
-  id: string;
-  name: string;
-  courseId: string;
-}
-
-const mockCourses: Course[] = [
-  { id: "1", name: "Computer Science" },
-  { id: "2", name: "Mathematics" },
-  { id: "3", name: "Physics" },
-  { id: "4", name: "Chemistry" },
-  { id: "5", name: "Biology" },
-  { id: "6", name: "English Literature" },
-];
-
-const mockSections: Section[] = [
-  { id: "1", name: "Section A", courseId: "1" },
-  { id: "2", name: "Section B", courseId: "1" },
-  { id: "3", name: "Section A", courseId: "2" },
-  { id: "4", name: "Section B", courseId: "2" },
-  { id: "5", name: "Section A", courseId: "3" },
-  { id: "6", name: "Section B", courseId: "3" },
-];
-
-const mockSubjects: Subject[] = [
-  {
-    id: "1",
-    subjectName: "Data Structures and Algorithms",
-    subjectType: "Mandatory Theory",
-    course: "Computer Science",
-    sections: [],
-    academicYear: "2024-25",
-    status: "Active",
-    createdBy: "Dr. Sarah Johnson",
-    updatedBy: "Dr. Sarah Johnson",
-    createdAt: "2024-01-15",
-    updatedAt: "2024-03-10"
-  },
-  {
-    id: "2",
-    subjectName: "Database Lab",
-    subjectType: "Mandatory Practical",
-    course: "Computer Science",
-    sections: [],
-    academicYear: "2024-25",
-    status: "Active",
-    createdBy: "Prof. Michael Chen",
-    updatedBy: "Prof. Michael Chen",
-    createdAt: "2024-01-20",
-    updatedAt: "2024-02-15"
-  },
-  {
-    id: "3",
-    subjectName: "Advanced Machine Learning",
-    subjectType: "Optional Theory",
-    course: "Computer Science",
-    sections: ["Section A", "Section B"],
-    academicYear: "2024-25",
-    status: "Active",
-    createdBy: "Dr. Emily Watson",
-    updatedBy: "Dr. Emily Watson",
-    createdAt: "2024-02-01",
-    updatedAt: "2024-02-01"
-  },
-  {
-    id: "4",
-    subjectName: "Calculus I",
-    subjectType: "Mandatory Theory",
-    course: "Mathematics",
-    sections: [],
-    academicYear: "2024-25",
-    status: "Active",
-    createdBy: "Prof. Robert Brown",
-    updatedBy: "Prof. Robert Brown",
-    createdAt: "2024-01-10",
-    updatedAt: "2024-01-10"
-  },
-  {
-    id: "5",
-    subjectName: "Web Development Workshop",
-    subjectType: "Optional Practical",
-    course: "Computer Science",
-    sections: ["Section A"],
-    academicYear: "2024-25",
-    status: "Inactive",
-    createdBy: "Ms. Lisa Anderson",
-    updatedBy: "Ms. Lisa Anderson",
-    createdAt: "2024-03-01",
-    updatedAt: "2024-03-15"
-  }
-];
-
-const filterOptions: FilterOption[] = [
-  {
-    key: 'subjectName',
-    label: 'Subject Name',
-    type: 'text',
-    placeholder: 'Search by subject name...'
-  },
-  {
-    key: 'subjectType',
-    label: 'Subject Type',
-    type: 'select',
-    options: [
-      { value: 'Mandatory Theory', label: 'Mandatory Theory' },
-      { value: 'Mandatory Practical', label: 'Mandatory Practical' },
-      { value: 'Optional Theory', label: 'Optional Theory' },
-      { value: 'Optional Practical', label: 'Optional Practical' }
-    ]
-  },
-  {
-    key: 'course',
-    label: 'Course/Class',
-    type: 'select',
-    options: mockCourses.map(course => ({ value: course.name, label: course.name }))
-  },
-  {
-    key: 'status',
-    label: 'Status',
-    type: 'select',
-    options: [
-      { value: 'Active', label: 'Active' },
-      { value: 'Inactive', label: 'Inactive' }
-    ]
-  },
-  {
-    key: 'academicYear',
-    label: 'Academic Year',
-    type: 'select',
-    options: [
-      { value: '2024-25', label: '2024-25' },
-      { value: '2023-24', label: '2023-24' },
-      { value: '2025-26', label: '2025-26' }
-    ]
-  }
-];
 
 const getSubjectTypeColor = (type: string) => {
   switch (type) {
     case 'Mandatory Theory':
-      return 'bg-classhive-blue text-white';
+      return 'bg-blue-100 text-blue-800 border-blue-200';
     case 'Mandatory Practical':
-      return 'bg-classhive-green text-white';
-    case 'Optional Theory':
-      return 'bg-classhive-orange text-white';
-    case 'Optional Practical':
-      return 'bg-classhive-purple text-white';
-    default:
-      return 'bg-gray-500 text-white';
-  }
-};
-
-const getStatusColor = (status: string) => {
-  switch (status) {
-    case 'Active':
       return 'bg-green-100 text-green-800 border-green-200';
-    case 'Inactive':
-      return 'bg-red-100 text-red-800 border-red-200';
+    case 'Optional Theory':
+      return 'bg-orange-100 text-orange-800 border-orange-200';
+    case 'Optional Practical':
+      return 'bg-purple-100 text-purple-800 border-purple-200';
     default:
       return 'bg-gray-100 text-gray-800 border-gray-200';
   }
 };
 
-export default function SubjectManagement() {
-  const [subjects, setSubjects] = useState<Subject[]>(mockSubjects);
-  const [searchTerm, setSearchTerm] = useState("");
-  const [currentPage, setCurrentPage] = useState(1);
-  const [itemsPerPage, setItemsPerPage] = useState(10);
-  const [showAddModal, setShowAddModal] = useState(false);
-  const [showEditModal, setShowEditModal] = useState(false);
-  const [showDeleteAlert, setShowDeleteAlert] = useState(false);
-  const [selectedSubject, setSelectedSubject] = useState<Subject | null>(null);
-  const [filterDrawerOpen, setFilterDrawerOpen] = useState(false);
-  const [filters, setFilters] = useState<FilterValues>({});
-  const [isMobile, setIsMobile] = useState(false);
+const getSubjectTypeIcon = (type: string) => {
+  if (type.includes('Theory')) {
+    return <BookOpen className="w-3 h-3" />;
+  }
+  return <GraduationCap className="w-3 h-3" />;
+};
 
-  // New subject form state
-  const [newSubject, setNewSubject] = useState({
-    subjectName: "",
-    subjectType: "" as Subject['subjectType'] | "",
-    course: "",
-    sections: [] as string[],
-    academicYear: "2024-25",
-    status: "Active" as Subject['status']
-  });
+export function SubjectCard({ subject, onExpand, onEdit, onDelete, onViewRoster }: SubjectCardProps) {
+  const [isHovered, setIsHovered] = useState(false);
 
-  // Check if mobile
-  useEffect(() => {
-    const checkMobile = () => {
-      setIsMobile(window.innerWidth < 768);
-    };
-    
-    checkMobile();
-    window.addEventListener('resize', checkMobile);
-    return () => window.removeEventListener('resize', checkMobile);
-  }, []);
+  if (!subject) return null;
 
-  // Filter and search logic
-  const filteredSubjects = subjects.filter(subject => {
-    const matchesSearch = subject.subjectName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                         subject.course.toLowerCase().includes(searchTerm.toLowerCase());
-    
-    const matchesFilters = Object.entries(filters).every(([key, value]) => {
-      if (!value || value === '') return true;
-      
-      switch (key) {
-        case 'subjectName':
-          return subject.subjectName.toLowerCase().includes(value.toLowerCase());
-        case 'subjectType':
-          return subject.subjectType === value;
-        case 'course':
-          return subject.course === value;
-        case 'status':
-          return subject.status === value;
-        case 'academicYear':
-          return subject.academicYear === value;
-        default:
-          return true;
-      }
-    });
+  const subjectType = subject?.subjectType ?? '';
+  const subjectName = subject?.subjectName ?? 'Untitled';
+  const subjectCode = subject?.subjectCode;
+  const course = subject?.course ?? '';
+  const sectionsArr = subject?.sections ?? [];
+  const status = subject?.status ?? 'Active';
+  const enrolled = subject?.enrolledCount || 0;
 
-    return matchesSearch && matchesFilters;
-  });
-
-  // Pagination logic
-  const totalPages = Math.ceil(filteredSubjects.length / itemsPerPage);
-  const startIndex = (currentPage - 1) * itemsPerPage;
-  const paginatedSubjects = filteredSubjects.slice(startIndex, startIndex + itemsPerPage);
-
-  const resetForm = () => {
-    setNewSubject({
-      subjectName: "",
-      subjectType: "",
-      course: "",
-      sections: [],
-      academicYear: "2024-25",
-      status: "Active"
-    });
-  };
-
-  const handleAddSubject = () => {
-    if (!newSubject.subjectName || !newSubject.subjectType || !newSubject.course) {
-      toast.error("Please fill in all required fields");
+  const handleCardClick = (e: React.MouseEvent) => {
+    // Don't trigger expand if clicking on action buttons
+    if ((e.target as HTMLElement).closest('.action-button')) {
       return;
     }
-
-    const subject: Subject = {
-      id: Date.now().toString(),
-      subjectName: newSubject.subjectName,
-      subjectType: newSubject.subjectType,
-      course: newSubject.course,
-      sections: newSubject.sections,
-      academicYear: newSubject.academicYear,
-      status: newSubject.status,
-      createdBy: "Current User",
-      updatedBy: "Current User",
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString()
-    };
-
-    setSubjects([subject, ...subjects]);
-    setShowAddModal(false);
-    resetForm();
-    toast.success("Subject added successfully!");
+  onExpand(subject);
   };
-
-  const handleEditSubject = () => {
-    if (!selectedSubject || !newSubject.subjectName || !newSubject.subjectType || !newSubject.course) {
-      toast.error("Please fill in all required fields");
-      return;
-    }
-
-    const updatedSubjects = subjects.map(subject =>
-      subject.id === selectedSubject.id
-        ? {
-            ...subject,
-            subjectName: newSubject.subjectName,
-            subjectType: newSubject.subjectType,
-            course: newSubject.course,
-            sections: newSubject.sections,
-            academicYear: newSubject.academicYear,
-            status: newSubject.status,
-            updatedBy: "Current User",
-            updatedAt: new Date().toISOString()
-          }
-        : subject
-    );
-
-    setSubjects(updatedSubjects);
-    setShowEditModal(false);
-    setSelectedSubject(null);
-    resetForm();
-    toast.success("Subject updated successfully!");
-  };
-
-  const handleDeleteSubject = () => {
-    if (!selectedSubject) return;
-
-    setSubjects(subjects.filter(subject => subject.id !== selectedSubject.id));
-    setShowDeleteAlert(false);
-    setSelectedSubject(null);
-    toast.success("Subject deleted successfully!");
-  };
-
-  const openEditModal = (subject: Subject) => {
-    setSelectedSubject(subject);
-    setNewSubject({
-      subjectName: subject.subjectName,
-      subjectType: subject.subjectType,
-      course: subject.course,
-      sections: subject.sections,
-      academicYear: subject.academicYear,
-      status: subject.status
-    });
-    setShowEditModal(true);
-  };
-
-  const openDeleteAlert = (subject: Subject) => {
-    setSelectedSubject(subject);
-    setShowDeleteAlert(true);
-  };
-
-  const handleSectionChange = (sectionName: string, checked: boolean) => {
-    if (checked) {
-      setNewSubject(prev => ({
-        ...prev,
-        sections: [...prev.sections, sectionName]
-      }));
-    } else {
-      setNewSubject(prev => ({
-        ...prev,
-        sections: prev.sections.filter(s => s !== sectionName)
-      }));
-    }
-  };
-
-  const getAvailableSections = () => {
-    return mockSections.filter(section => {
-      const course = mockCourses.find(c => c.name === newSubject.course);
-      return course && section.courseId === course.id;
-    });
-  };
-
-  const isOptionalSubject = newSubject.subjectType?.includes('Optional');
 
   return (
-    <div className="p-6 lg:p-8 max-w-7xl mx-auto">
-      {/* Header */}
-      <div className="mb-8">
-        <motion.div
-          initial={{ opacity: 0, y: -20 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4"
-        >
-          <div className="flex items-center gap-3">
-            <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-classhive-blue to-classhive-green flex items-center justify-center animate-logo-gentle-glow">
-              <BookOpen className="w-6 h-6 text-white" />
+    <motion.div
+      initial={{ opacity: 0, y: 20 }}
+      animate={{ opacity: 1, y: 0 }}
+      whileHover={{ 
+        scale: 1.02,
+        y: -6,
+        boxShadow: "0 20px 40px rgba(0, 0, 0, 0.1)"
+      }}
+      transition={{ duration: 0.2 }}
+      onHoverStart={() => setIsHovered(true)}
+      onHoverEnd={() => setIsHovered(false)}
+    >
+      <Card 
+        className="cursor-pointer border-gray-200 hover:border-primary/30 transition-all duration-200 bg-white relative overflow-hidden"
+        onClick={handleCardClick}
+      >
+        {/* Top accent stripe based on subject type */}
+        <div className={`absolute top-0 left-0 right-0 h-1 ${
+          subjectType.includes('Theory') ? 'bg-blue-500' : 'bg-green-500'
+        }`} />
+        
+        <CardContent className="p-6">
+          <div className="space-y-4">
+            {/* Header with title and actions */}
+            <div className="flex items-start justify-between">
+              <div className="flex-1 min-w-0">
+                <h3 className="font-semibold text-gray-900 text-lg leading-tight mb-1">
+                  {subjectName}
+                </h3>
+                {subjectCode && (
+                  <p className="text-sm text-gray-500 font-mono">
+                    Code: {subjectCode}
+                  </p>
+                )}
+              </div>
+
+              {/* Quick actions - visible on hover */}
+              <motion.div
+                initial={{ opacity: 0, x: 10 }}
+                animate={{ opacity: isHovered ? 1 : 0, x: isHovered ? 0 : 10 }}
+                className="flex items-center gap-1 action-button"
+              >
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild className="action-button">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="h-8 w-8 p-0 hover:bg-gray-100"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <MoreHorizontal className="w-4 h-4" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="w-40">
+                    <DropdownMenuItem onClick={() => onExpand(subject)}>
+                      <Eye className="w-4 h-4 mr-2" />
+                      View Details
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => onEdit(subject)}>
+                      <Edit className="w-4 h-4 mr-2" />
+                      Edit
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => onViewRoster(subject)}>
+                      <Users className="w-4 h-4 mr-2" />
+                      View Roster
+                    </DropdownMenuItem>
+                    <DropdownMenuItem 
+                      onClick={() => onDelete(subject.id)}
+                      className="text-red-600"
+                    >
+                      <Trash2 className="w-4 h-4 mr-2" />
+                      Delete
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </motion.div>
             </div>
-            <div>
-              <h1 className="text-3xl font-bold text-gray-900">Subject Management</h1>
-              <p className="text-gray-600 mt-1">Manage subjects, courses, and academic assignments</p>
+
+            {/* Subject type badge */}
+            <div className="flex items-center gap-2">
+              <Badge className={`${getSubjectTypeColor(subjectType)} border font-medium text-xs px-2 py-1 flex items-center gap-1`}>
+                {getSubjectTypeIcon(subjectType)}
+                {subjectType}
+              </Badge>
+              {subjectType.includes('Mandatory') && (
+                <div className="w-2 h-2 rounded-full bg-primary animate-pulse" />
+              )}
+            </div>
+
+            {/* Course chip */}
+            <div className="flex items-center gap-2">
+              <GraduationCap className="w-4 h-4 text-gray-500" />
+              <Badge variant="outline" className="text-sm px-3 py-1">
+                {course}
+              </Badge>
+            </div>
+
+            {/* Sections (if any) */}
+      {sectionsArr.length > 0 && (
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-xs text-gray-500">Sections:</span>
+        {sectionsArr.slice(0, 2).map((section, idx) => (
+                  <Badge key={idx} variant="outline" className="text-xs px-2 py-1">
+                    {section}
+                  </Badge>
+                ))}
+        {sectionsArr.length > 2 && (
+                  <Badge variant="outline" className="text-xs px-2 py-1">
+          +{sectionsArr.length - 2} more
+                  </Badge>
+                )}
+              </div>
+            )}
+
+            {/* Bottom stats */}
+            <div className="flex items-center justify-between pt-2 border-t border-gray-100">
+              <Badge 
+                variant={status === 'Active' ? 'default' : 'secondary'}
+                className="text-xs"
+              >
+                {status}
+              </Badge>
+              <div className="flex items-center gap-1">
+                <Users className="w-4 h-4 text-gray-500" />
+                <span className="text-sm text-gray-600">
+                  {enrolled} students
+                </span>
+              </div>
             </div>
           </div>
-          
-          <div className="flex items-center gap-3">
-            <div className="text-right">
-              <p className="text-sm text-gray-500">Academic Year</p>
-              <p className="font-semibold text-gray-900">2024-25</p>
-            </div>
-            <div className="w-px h-8 bg-gray-300"></div>
-            <div className="text-right">
-              <p className="text-sm text-gray-500">Total Subjects</p>
-              <p className="font-semibold text-gray-900">{subjects.length}</p>
-            </div>
+        </CardContent>
+      </Card>
+    </motion.div>
+  );
+}
+
+// Minimal Subject Management page to render something visible and avoid null default export
+export default function SubjectManagement({ sub_modules }: { sub_modules?: any[] }) {
+  // Temporary dummy data to visualize cards
+  const dummySubjects: Subject[] = [
+    {
+      id: "subj-101",
+      subjectName: "Mathematics I",
+      subjectCode: "MATH101",
+      subjectType: "Mandatory Theory",
+      course: "B.Tech CSE - 1st Year",
+      sections: ["A", "B", "C"],
+      academicYear: "2024-2025",
+      status: "Active",
+      teachers: [
+        { id: "t1", name: "Dr. Rao" },
+      ],
+      enrolledCount: 180,
+      createdBy: "Admin",
+      updatedBy: "Admin",
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    },
+    {
+      id: "subj-202",
+      subjectName: "Physics Lab",
+      subjectCode: "PHYL102",
+      subjectType: "Mandatory Practical",
+      course: "B.Sc Physics - 1st Year",
+      sections: ["A"],
+      academicYear: "2024-2025",
+      status: "Active",
+      teachers: [
+        { id: "t2", name: "Prof. Mehta" },
+      ],
+      enrolledCount: 36,
+      createdBy: "Admin",
+      updatedBy: "Admin",
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    },
+    {
+      id: "subj-303",
+      subjectName: "Creative Writing",
+      subjectCode: "ENG203",
+      subjectType: "Optional Theory",
+      course: "BA English - 2nd Year",
+      sections: ["B", "D"],
+      academicYear: "2024-2025",
+      status: "Inactive",
+      teachers: [
+        { id: "t3", name: "Ms. Kapoor" },
+      ],
+      enrolledCount: 42,
+      createdBy: "Admin",
+      updatedBy: "Admin",
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    },
+  ];
+
+  const [subjects, setSubjects] = useState<Subject[]>(dummySubjects);
+
+  // Dialog state
+  const [selected, setSelected] = useState<Subject | null>(null);
+  const [viewOpen, setViewOpen] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
+  const [rosterOpen, setRosterOpen] = useState(false);
+  const [deleteId, setDeleteId] = useState<string | null>(null);
+  const [addOpen, setAddOpen] = useState(false);
+
+  // Local draft for editing
+  const [editDraft, setEditDraft] = useState<Partial<Subject>>({});
+
+  const handleExpand = (s: Subject) => {
+    setSelected(s);
+    setViewOpen(true);
+  };
+  const handleEdit = (s: Subject) => {
+    setSelected(s);
+    setEditDraft({
+      subjectName: s.subjectName,
+      subjectCode: s.subjectCode,
+      subjectType: s.subjectType,
+      status: s.status,
+    });
+    setEditOpen(true);
+  };
+  const handleDelete = (id: string) => {
+    setDeleteId(id);
+  };
+  const handleRoster = (s: Subject) => {
+    setSelected(s);
+    setRosterOpen(true);
+  };
+
+  const saveEdit = () => {
+    if (!selected) return;
+    setSubjects((prev) =>
+      prev.map((it) =>
+        it.id === selected.id
+          ? {
+              ...it,
+              subjectName: editDraft.subjectName ?? it.subjectName,
+              subjectCode: editDraft.subjectCode ?? it.subjectCode,
+              subjectType: (editDraft.subjectType as Subject["subjectType"]) ?? it.subjectType,
+              status: (editDraft.status as Subject["status"]) ?? it.status,
+            }
+          : it
+      )
+    );
+    setEditOpen(false);
+  };
+
+  const confirmDelete = () => {
+    if (!deleteId) return;
+    setSubjects((prev) => prev.filter((s) => s.id !== deleteId));
+    setDeleteId(null);
+  };
+
+  // Add Subject state and handler
+  const [addDraft, setAddDraft] = useState<Partial<Subject>>({ status: 'Active', sections: [], course: '' });
+  const [courseOptions, setCourseOptions] = useState<Array<{ id: number; name: string }>>([]);
+  const [selectedCourseIds, setSelectedCourseIds] = useState<number[]>([]);
+  type SectionItem = { id: number; name: string; course_id: number; course_name: string };
+  const [sectionOptions, setSectionOptions] = useState<SectionItem[]>([]);
+  // Track selected sections per-course using composite keys
+  const [selectedSectionKeys, setSelectedSectionKeys] = useState<string[]>([]);
+
+  // Load courses from API
+  React.useEffect(() => {
+    const token = localStorage.getItem('token') || localStorage.getItem('authToken') || '';
+    fetch('http://127.0.0.1:8003/course/course_dd', {
+      headers: {
+        'accept': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+    })
+      .then((res) => res.json())
+      .then((data) => {
+        const courses = Array.isArray(data?.courses) ? data.courses : [];
+        setCourseOptions(courses);
+      })
+      .catch(() => {
+        // silent fail; keep empty options
+      });
+  }, []);
+
+  // Load sections when selected courses change
+  React.useEffect(() => {
+    // Reset sections when no courses are selected
+    if (selectedCourseIds.length === 0) {
+      setSectionOptions([]);
+      setSelectedSectionKeys([]);
+      setAddDraft((d) => ({ ...d, sections: [] }));
+      return;
+    }
+    const token = localStorage.getItem('token') || localStorage.getItem('authToken') || '';
+    fetch('http://127.0.0.1:8003/course/section_dd', {
+      method: 'POST',
+      headers: {
+        'accept': 'application/json',
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify({ course_ids: selectedCourseIds }),
+    })
+      .then((res) => res.json())
+      .then((data) => {
+        const list = Array.isArray(data?.all_sections) ? data.all_sections : [];
+        setSectionOptions(
+          list.map((s: any) => ({
+            id: Number(s.id),
+            name: String(s.name),
+            course_id: Number(s.course_id),
+            course_name: String(s.course_name),
+          }))
+        );
+        // If non-optional, auto-select all
+        const isOptional = (addDraft.subjectType === 'Optional Theory') || (addDraft.subjectType === 'Optional Practical');
+        if (!isOptional) {
+          // Auto-select all per course
+          setSelectedSectionKeys(list.map((s: any) => `${s.course_id}:${String(s.name)}`));
+          setAddDraft((d) => ({ ...d, sections: list.map((s: any) => String(s.name)) }));
+        } else {
+          // Clear selection when switching courses for optional to avoid stale items not in current options
+          setSelectedSectionKeys((prev) => prev.filter((key) => {
+            const [cid, name] = key.split(':');
+            return list.some((s: any) => String(s.course_id) === cid && String(s.name) === name);
+          }));
+        }
+      })
+      .catch(() => {
+        setSectionOptions([]);
+      });
+  }, [selectedCourseIds]);
+
+  // Reset sections when type changes (hide for mandatory)
+  React.useEffect(() => {
+    const isOptional = (addDraft.subjectType === 'Optional Theory') || (addDraft.subjectType === 'Optional Practical');
+    if (!isOptional) {
+      // Mandatory: clear any manual selections; they will auto-select on create
+      setSelectedSectionKeys([]);
+      setAddDraft((d) => ({ ...d, sections: [] }));
+    }
+  }, [addDraft.subjectType]);
+  const handleAdd = async () => {
+    const name = (addDraft.subjectName || '').trim();
+  const type = addDraft.subjectType as Subject['subjectType'];
+  if (!name || !type || selectedCourseIds.length === 0) return;
+  // Sections: if optional -> use selected, else select all
+    const isOptional = type === 'Optional Theory' || type === 'Optional Practical';
+    // Map type to numeric code: 0 MT, 1 MP, 2 OT, 3 OP
+    const typeCode = (
+      type === 'Mandatory Theory' ? 0 :
+      type === 'Mandatory Practical' ? 1 :
+      type === 'Optional Theory' ? 2 : 3
+    );
+
+    // Build per-course sections using IDs
+    const coursesPayload = selectedCourseIds.map((cid) => {
+      const sectionsForCourse = sectionOptions.filter((s) => s.course_id === cid);
+      const selectedIds = isOptional
+        ? selectedSectionKeys
+            .filter((k) => Number(k.split(':')[0]) === cid)
+            .map((k) => {
+              const name = k.split(':')[1];
+              const match = sectionsForCourse.find((s) => s.name === name);
+              return match ? match.id : null;
+            })
+            .filter((id): id is number => id !== null)
+        : sectionsForCourse.map((s) => s.id);
+      // API expects sections as objects, not primitive IDs
+      const sectionsObjects = selectedIds.map((sid) => ({ section_id: sid }));
+      return { course_id: cid, sections: sectionsObjects };
+    });
+
+  const base = ((import.meta as any)?.env?.VITE_API_BASE_URL) || 'http://localhost:8003';
+    const payload = {
+      name,
+      code: addDraft.subjectCode || '',
+      subject_type: typeCode,
+      course: coursesPayload,
+    };
+
+    try {
+    // Include auth token like other APIs
+    const token = localStorage.getItem('token') || localStorage.getItem('authToken') || '';
+      const res = await fetch(`${base}/subject/add_subjects/`, {
+        method: 'POST',
+        headers: {
+          'accept': 'application/json',
+          'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify(payload),
+      });
+      // Optimistically add to UI
+      if (res.ok) {
+        const courseNames = courseOptions
+          .filter(c => selectedCourseIds.includes(c.id))
+          .map(c => c.name)
+          .join(', ');
+        const finalSectionsNames = isOptional
+          ? selectedSectionKeys.map((k) => k.split(':')[1])
+          : sectionOptions.map((s) => s.name);
+        const newItem: Subject = {
+          id: `subj-${Math.floor(Math.random() * 10000)}`,
+          subjectName: name,
+          subjectCode: addDraft.subjectCode || undefined,
+          subjectType: type,
+          course: courseNames,
+          sections: finalSectionsNames,
+          academicYear: '2024-2025',
+          status: 'Active',
+          teachers: [],
+          enrolledCount: 0,
+          createdBy: 'Admin',
+          updatedBy: 'Admin',
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        };
+        setSubjects((prev) => [newItem, ...prev]);
+      }
+    } finally {
+      setAddOpen(false);
+      setAddDraft({ status: 'Active', sections: [], course: '' });
+      setSelectedCourseIds([]);
+      setSelectedSectionKeys([]);
+      setSectionOptions([]);
+    }
+  };
+
+  return (
+    <div className="p-4 lg:p-8 space-y-6 pb-24">
+      <div className="flex flex-col gap-2">
+        <h1 className="flex items-center gap-3 mb-1">
+          <div className="w-8 h-8 lg:w-10 lg:h-10 rounded-2xl bg-gradient-to-br from-classhive-orange to-classhive-blue flex items-center justify-center">
+            <BookOpen className="w-4 h-4 lg:w-6 lg:h-6 text-white" />
           </div>
-        </motion.div>
+          Subject Management
+        </h1>
+  <p className="text-gray-600">Manage subjects, their types, and assignments</p>
       </div>
 
-      {/* Action Bar */}
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.1 }}
-        className="mb-6"
-      >
-        <Card className="border-0 shadow-lg bg-white/80 backdrop-blur-sm">
-          <CardContent className="p-6">
-            <div className="flex flex-col lg:flex-row gap-4 lg:items-center lg:justify-between">
-              <div className="flex flex-col sm:flex-row gap-3 flex-1">
-                <div className="relative flex-1 max-w-md">
-                  <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 w-4 h-4 text-gray-400" />
+      {subjects.length === 0 ? (
+        <div className="text-center py-12">
+          <div className="w-16 h-16 bg-gray-100 rounded-2xl flex items-center justify-center mx-auto mb-4">
+            <BookOpen className="w-8 h-8 text-gray-400" />
+          </div>
+          <h3 className="text-gray-900 mb-2">No subjects found</h3>
+          <p className="text-gray-500">Once you add subjects, they will appear here.</p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
+          {subjects.map((s) => (
+            <div key={s.id}>
+              <SubjectCard
+                subject={s}
+                onExpand={handleExpand}
+                onEdit={handleEdit}
+                onDelete={handleDelete}
+                onViewRoster={handleRoster}
+              />
+            </div>
+          ))}
+
+          {/* Floating Add (+) Button */}
+          <Button
+            onClick={() => setAddOpen(true)}
+            className="fixed bottom-6 right-6 rounded-full w-12 h-12 shadow-lg bg-primary text-white hover:bg-primary/90"
+            aria-label="Add Subject"
+          >
+            <Plus className="w-5 h-5" />
+          </Button>
+
+          {/* Add Subject Dialog */}
+          <Dialog open={addOpen} onOpenChange={(o) => setAddOpen(o)}>
+            <DialogContent>
+              <DialogHeader>
+                <DialogTitle>Add Subject</DialogTitle>
+                <DialogDescription>Create a new subject</DialogDescription>
+              </DialogHeader>
+              <div className="space-y-4">
+                <div className="grid grid-cols-1 gap-2">
+                  <Label htmlFor="aname">Subject Name</Label>
                   <Input
-                    placeholder="Search subjects..."
-                    value={searchTerm}
-                    onChange={(e) => setSearchTerm(e.target.value)}
-                    className="pl-10 bg-white border-gray-200 focus:border-classhive-blue"
+                    id="aname"
+                    value={addDraft.subjectName ?? ''}
+                    onChange={(e) => setAddDraft((d) => ({ ...d, subjectName: e.target.value }))}
                   />
                 </div>
-                
-                <FilterButton
-                  onClick={() => setFilterDrawerOpen(true)}
-                  hasActiveFilters={Object.values(filters).some(value => value && value !== '')}
-                />
-              </div>
-
-              <Button
-                onClick={() => {
-                  resetForm();
-                  setShowAddModal(true);
-                }}
-                className="bg-gradient-to-r from-classhive-blue to-classhive-green hover:from-classhive-blue/90 hover:to-classhive-green/90 text-white shadow-lg hover:shadow-xl transition-all duration-300 hover:-translate-y-1"
-              >
-                <Plus className="w-4 h-4 mr-2" />
-                Add Subject
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
-      </motion.div>
-
-      {/* Desktop Table View */}
-      {!isMobile ? (
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.2 }}
-        >
-          <Card className="border-0 shadow-lg overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full">
-                <thead className="bg-gray-50/80 border-b border-gray-200">
-                  <tr>
-                    <th className="text-left p-4 font-semibold text-gray-900">Subject Details</th>
-                    <th className="text-left p-4 font-semibold text-gray-900">Type</th>
-                    <th className="text-left p-4 font-semibold text-gray-900">Course/Class</th>
-                    <th className="text-left p-4 font-semibold text-gray-900">Sections</th>
-                    <th className="text-left p-4 font-semibold text-gray-900">Academic Year</th>
-                    <th className="text-left p-4 font-semibold text-gray-900">Status</th>
-                    <th className="text-left p-4 font-semibold text-gray-900">Created By</th>
-                    <th className="text-right p-4 font-semibold text-gray-900">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="bg-white">
-                  <AnimatePresence>
-                    {paginatedSubjects.map((subject, index) => (
-                      <motion.tr
-                        key={subject.id}
-                        initial={{ opacity: 0, y: 20 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        exit={{ opacity: 0, y: -20 }}
-                        transition={{ delay: index * 0.05 }}
-                        className="border-b border-gray-100 hover:bg-gray-50/50 transition-colors"
-                      >
-                        <td className="p-4">
-                          <div>
-                            <p className="font-medium text-gray-900">{subject.subjectName}</p>
-                            <p className="text-sm text-gray-500">ID: {subject.id}</p>
-                          </div>
-                        </td>
-                        <td className="p-4">
-                          <Badge className={`${getSubjectTypeColor(subject.subjectType)} border-0`}>
-                            {subject.subjectType}
-                          </Badge>
-                        </td>
-                        <td className="p-4">
-                          <div className="flex items-center gap-2">
-                            <BookOpenCheck className="w-4 h-4 text-classhive-blue" />
-                            <span className="text-gray-900">{subject.course}</span>
-                          </div>
-                        </td>
-                        <td className="p-4">
-                          {subject.sections.length > 0 ? (
-                            <div className="flex flex-wrap gap-1">
-                              {subject.sections.map((section, idx) => (
-                                <Badge key={idx} variant="outline" className="text-xs">
-                                  {section}
-                                </Badge>
-                              ))}
-                            </div>
-                          ) : (
-                            <span className="text-gray-500 text-sm">All Sections</span>
-                          )}
-                        </td>
-                        <td className="p-4">
-                          <div className="flex items-center gap-2">
-                            <Calendar className="w-4 h-4 text-classhive-orange" />
-                            <span className="text-gray-900">{subject.academicYear}</span>
-                          </div>
-                        </td>
-                        <td className="p-4">
-                          <Badge className={`${getStatusColor(subject.status)} border`}>
-                            {subject.status}
-                          </Badge>
-                        </td>
-                        <td className="p-4">
-                          <div>
-                            <p className="text-sm text-gray-900">{subject.createdBy}</p>
-                            <p className="text-xs text-gray-500">{new Date(subject.createdAt).toLocaleDateString()}</p>
-                          </div>
-                        </td>
-                        <td className="p-4">
-                          <DropdownMenu>
-                            <DropdownMenuTrigger asChild>
-                              <Button variant="ghost" size="sm" className="h-8 w-8 p-0">
-                                <MoreVertical className="w-4 h-4" />
-                              </Button>
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end">
-                              <DropdownMenuItem onClick={() => openEditModal(subject)}>
-                                <Edit className="w-4 h-4 mr-2" />
-                                Edit
-                              </DropdownMenuItem>
-                              <DropdownMenuItem 
-                                onClick={() => openDeleteAlert(subject)}
-                                className="text-red-600 focus:text-red-600"
-                              >
-                                <Trash2 className="w-4 h-4 mr-2" />
-                                Delete
-                              </DropdownMenuItem>
-                            </DropdownMenuContent>
-                          </DropdownMenu>
-                        </td>
-                      </motion.tr>
-                    ))}
-                  </AnimatePresence>
-                </tbody>
-              </table>
-            </div>
-          </Card>
-        </motion.div>
-      ) : (
-        /* Mobile Card View */
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.2 }}
-          className="space-y-4"
-        >
-          <AnimatePresence>
-            {paginatedSubjects.map((subject, index) => (
-              <motion.div
-                key={subject.id}
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -20 }}
-                transition={{ delay: index * 0.05 }}
-              >
-                <Card className="border-0 shadow-lg hover:shadow-xl transition-all duration-300">
-                  <CardContent className="p-4">
-                    <div className="flex justify-between items-start mb-3">
-                      <div className="flex-1">
-                        <h3 className="font-semibold text-gray-900 mb-1">{subject.subjectName}</h3>
-                        <p className="text-sm text-gray-500">ID: {subject.id}</p>
-                      </div>
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <Button variant="ghost" size="sm" className="h-8 w-8 p-0">
-                            <MoreVertical className="w-4 h-4" />
+                <div className="grid grid-cols-1 gap-2">
+                  <Label htmlFor="acode">Subject Code</Label>
+                  <Input
+                    id="acode"
+                    value={addDraft.subjectCode ?? ''}
+                    onChange={(e) => setAddDraft((d) => ({ ...d, subjectCode: e.target.value }))}
+                  />
+                </div>
+                <div className="grid grid-cols-1 gap-2">
+                  <Label>Subject Type</Label>
+                  <Select
+                    value={(addDraft.subjectType as string) ?? ''}
+                    onValueChange={(val) => setAddDraft((d) => ({ ...d, subjectType: val as Subject['subjectType'] }))}
+                  >
+                    <SelectTrigger>
+                      <SelectValue placeholder="Select type" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="Mandatory Theory">Mandatory Theory</SelectItem>
+                      <SelectItem value="Mandatory Practical">Mandatory Practical</SelectItem>
+                      <SelectItem value="Optional Theory">Optional Theory</SelectItem>
+                      <SelectItem value="Optional Practical">Optional Practical</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                {/* Show dependent dropdowns only after type is chosen */}
+                {(!!addDraft.subjectType) && (
+                  <>
+                    {/* Course multi-select dropdown */}
+                    <div className="grid grid-cols-1 gap-2">
+                      <Label>Courses</Label>
+                      <Popover>
+                        <PopoverTrigger asChild>
+                          <Button variant="outline" className="justify-between">
+                            {selectedCourseIds.length > 0
+                              ? `${selectedCourseIds.length} selected`
+                              : 'Select courses'}
                           </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end">
-                          <DropdownMenuItem onClick={() => openEditModal(subject)}>
-                            <Edit className="w-4 h-4 mr-2" />
-                            Edit
-                          </DropdownMenuItem>
-                          <DropdownMenuItem 
-                            onClick={() => openDeleteAlert(subject)}
-                            className="text-red-600 focus:text-red-600"
-                          >
-                            <Trash2 className="w-4 h-4 mr-2" />
-                            Delete
-                          </DropdownMenuItem>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    </div>
-                    
-                    <div className="space-y-2">
-                      <div className="flex items-center justify-between">
-                        <span className="text-sm text-gray-600">Type:</span>
-                        <Badge className={`${getSubjectTypeColor(subject.subjectType)} border-0 text-xs`}>
-                          {subject.subjectType}
-                        </Badge>
-                      </div>
-                      
-                      <div className="flex items-center justify-between">
-                        <span className="text-sm text-gray-600">Course:</span>
-                        <span className="text-sm font-medium">{subject.course}</span>
-                      </div>
-                      
-                      {subject.sections.length > 0 && (
-                        <div className="flex items-center justify-between">
-                          <span className="text-sm text-gray-600">Sections:</span>
-                          <div className="flex flex-wrap gap-1">
-                            {subject.sections.map((section, idx) => (
-                              <Badge key={idx} variant="outline" className="text-xs">
-                                {section}
+                        </PopoverTrigger>
+                        <PopoverContent className="w-64 p-2">
+                          <div className="space-y-2 max-h-56 overflow-auto">
+                            {courseOptions.length === 0 ? (
+                              <div className="text-sm text-gray-500">No courses</div>
+                            ) : (
+                              courseOptions.map((c) => (
+                                <label key={c.id} className="flex items-center gap-2">
+                                  <Checkbox
+                                    checked={selectedCourseIds.includes(c.id)}
+                                    onCheckedChange={(val) => {
+                                      setSelectedCourseIds((prev) => {
+                                        if (val) return [...prev, c.id];
+                                        return prev.filter((id) => id !== c.id);
+                                      });
+                                    }}
+                                  />
+                                  <span className="text-sm">{c.name}</span>
+                                </label>
+                              ))
+                            )}
+                          </div>
+                        </PopoverContent>
+                      </Popover>
+                      {selectedCourseIds.length > 0 && (
+                        <div className="flex flex-wrap gap-2 mt-2">
+                          {courseOptions
+                            .filter((c) => selectedCourseIds.includes(c.id))
+                            .map((c) => (
+                              <Badge key={c.id} variant="outline" className="text-xs px-2 py-1">
+                                {c.name}
                               </Badge>
                             ))}
-                          </div>
                         </div>
                       )}
-                      
-                      <div className="flex items-center justify-between">
-                        <span className="text-sm text-gray-600">Status:</span>
-                        <Badge className={`${getStatusColor(subject.status)} border text-xs`}>
-                          {subject.status}
-                        </Badge>
-                      </div>
-                      
-                      <div className="flex items-center justify-between">
-                        <span className="text-sm text-gray-600">Academic Year:</span>
-                        <span className="text-sm font-medium">{subject.academicYear}</span>
-                      </div>
-                      
-                      <div className="pt-2 border-t border-gray-100">
+                    </div>
+
+                    {/* Section multi-select; only after course selection and for Optional types */}
+                    {((addDraft.subjectType === 'Optional Theory') || (addDraft.subjectType === 'Optional Practical')) && selectedCourseIds.length > 0 && (
+                      <div className="grid grid-cols-1 gap-2">
+                        <Label>Sections</Label>
+                        <Popover>
+                          <PopoverTrigger asChild>
+                            <Button
+                              variant="outline"
+                              className="justify-between"
+                            >
+                              {selectedSectionKeys.length > 0
+                                ? `${selectedSectionKeys.length} selected`
+                                : 'Select sections'}
+                            </Button>
+                          </PopoverTrigger>
+                          <PopoverContent className="w-72 p-2">
+                            <div className="space-y-3 max-h-64 overflow-auto">
+                              {(() => {
+                                // Group sections by course_name
+                                const groups = sectionOptions.reduce<Record<string, SectionItem[]>>((acc, item) => {
+                                  acc[item.course_name] = acc[item.course_name] || [];
+                                  acc[item.course_name].push(item);
+                                  return acc;
+                                }, {});
+                                const courseNames = Object.keys(groups);
+                                if (courseNames.length === 0) {
+                                  return <div className="text-sm text-gray-500">No sections</div>;
+                                }
+                                return courseNames.map((cn) => (
+                                  <div key={cn}>
+                                    <div className="text-xs font-medium text-gray-700 mb-2">{cn}</div>
+                                    <div className="space-y-2">
+                                      {groups[cn].map((sec) => (
+                                        <label key={`${sec.course_id}-${sec.id}`} className="flex items-center gap-2">
+                                          <Checkbox
+                                            checked={selectedSectionKeys.includes(`${sec.course_id}:${sec.name}`)}
+                                            onCheckedChange={(val) => {
+                                              const key = `${sec.course_id}:${sec.name}`;
+                                              setSelectedSectionKeys((prev) => {
+                                                if (val) return [...prev, key];
+                                                return prev.filter((k) => k !== key);
+                                              });
+                                            }}
+                                          />
+                                          <span className="text-sm">{sec.name}</span>
+                                        </label>
+                                      ))}
+                                    </div>
+                                  </div>
+                                ));
+                              })()}
+                            </div>
+                          </PopoverContent>
+                        </Popover>
+                        {selectedSectionKeys.length > 0 && (
+                          <div className="flex flex-wrap gap-2 mt-2">
+                            {selectedSectionKeys.map((k) => {
+                              const [cid, name] = k.split(':');
+                              const courseName = sectionOptions.find((s) => String(s.course_id) === cid && s.name === name)?.course_name || `Course ${cid}`;
+                              return (
+                                <Badge key={k} variant="outline" className="text-xs px-2 py-1">
+                                  {courseName}: {name}
+                                </Badge>
+                              );
+                            })}
+                          </div>
+                        )}
                         <p className="text-xs text-gray-500">
-                          Created by {subject.createdBy} on {new Date(subject.createdAt).toLocaleDateString()}
+                          Sections are selectable only for Optional subjects; Mandatory subjects auto-select all sections.
                         </p>
                       </div>
-                    </div>
-                  </CardContent>
-                </Card>
-              </motion.div>
-            ))}
-          </AnimatePresence>
-        </motion.div>
+                    )}
+                  </>
+                )}
+
+                
+                {/* Active toggle removed per requirements */}
+              </div>
+              <DialogFooter>
+                <Button variant="ghost" onClick={() => setAddOpen(false)}>Cancel</Button>
+                <Button onClick={handleAdd}>Create</Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
+        </div>
       )}
 
-      {/* Pagination */}
-      {totalPages > 1 && (
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.3 }}
-          className="mt-6"
-        >
-          <Pagination
-            currentPage={currentPage}
-            totalPages={totalPages}
-            totalItems={filteredSubjects.length}
-            itemsPerPage={itemsPerPage}
-            onPageChange={setCurrentPage}
-            onItemsPerPageChange={setItemsPerPage}
-          />
-        </motion.div>
-      )}
-
-      {/* Add/Edit Subject Modal */}
-      <Dialog open={showAddModal || showEditModal} onOpenChange={(open) => {
-        if (!open) {
-          setShowAddModal(false);
-          setShowEditModal(false);
-          setSelectedSubject(null);
-          resetForm();
-        }
-      }}>
-        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+      {/* View Details Dialog */}
+      <Dialog open={viewOpen} onOpenChange={(o) => setViewOpen(o)}>
+        <DialogContent>
           <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <BookOpen className="w-5 h-5 text-classhive-blue" />
-              {showAddModal ? "Add New Subject" : "Edit Subject"}
-            </DialogTitle>
+            <DialogTitle>{selected?.subjectName}</DialogTitle>
             <DialogDescription>
-              {showAddModal 
-                ? "Create a new subject and assign it to courses and sections." 
-                : "Update the subject information and assignments."
-              }
+              {selected?.subjectCode ? `Code: ${selected.subjectCode}` : "Subject details"}
             </DialogDescription>
           </DialogHeader>
-
-          <div className="space-y-6 py-4">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {/* Subject Name */}
-              <div className="md:col-span-2">
-                <Label htmlFor="subjectName" className="text-sm font-medium text-gray-700">
-                  Subject Name *
-                </Label>
-                <Input
-                  id="subjectName"
-                  value={newSubject.subjectName}
-                  onChange={(e) => setNewSubject(prev => ({ ...prev, subjectName: e.target.value }))}
-                  placeholder="Enter subject name"
-                  className="mt-1"
-                />
-              </div>
-
-              {/* Subject Type */}
-              <div>
-                <Label htmlFor="subjectType" className="text-sm font-medium text-gray-700">
-                  Subject Type *
-                </Label>
-                <Select
-                  value={newSubject.subjectType}
-                  onValueChange={(value: Subject['subjectType']) => 
-                    setNewSubject(prev => ({ ...prev, subjectType: value, sections: [] }))
-                  }
-                >
-                  <SelectTrigger className="mt-1">
-                    <SelectValue placeholder="Select subject type" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="Mandatory Theory">Mandatory Theory</SelectItem>
-                    <SelectItem value="Mandatory Practical">Mandatory Practical</SelectItem>
-                    <SelectItem value="Optional Theory">Optional Theory</SelectItem>
-                    <SelectItem value="Optional Practical">Optional Practical</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-
-              {/* Course */}
-              <div>
-                <Label htmlFor="course" className="text-sm font-medium text-gray-700">
-                  Course/Class *
-                </Label>
-                <Select
-                  value={newSubject.course}
-                  onValueChange={(value) => setNewSubject(prev => ({ ...prev, course: value, sections: [] }))}
-                >
-                  <SelectTrigger className="mt-1">
-                    <SelectValue placeholder="Select course" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {mockCourses.map((course) => (
-                      <SelectItem key={course.id} value={course.name}>
-                        {course.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-
-              {/* Sections - Only show for Optional subjects */}
-              {isOptionalSubject && newSubject.course && (
-                <div className="md:col-span-2">
-                  <Label className="text-sm font-medium text-gray-700">
-                    Sections {isOptionalSubject && "(Optional subjects only)"}
-                  </Label>
-                  <div className="mt-2 space-y-2 p-3 border border-gray-200 rounded-md bg-gray-50">
-                    {getAvailableSections().map((section) => (
-                      <div key={section.id} className="flex items-center space-x-2">
-                        <Checkbox
-                          id={`section-${section.id}`}
-                          checked={newSubject.sections.includes(section.name)}
-                          onCheckedChange={(checked) => handleSectionChange(section.name, checked as boolean)}
-                        />
-                        <Label htmlFor={`section-${section.id}`} className="text-sm">
-                          {section.name}
-                        </Label>
-                      </div>
-                    ))}
-                    {getAvailableSections().length === 0 && (
-                      <p className="text-sm text-gray-500">No sections available for this course</p>
-                    )}
-                  </div>
-                </div>
-              )}
-
-              {/* Academic Year */}
-              <div>
-                <Label htmlFor="academicYear" className="text-sm font-medium text-gray-700">
-                  Academic Year
-                </Label>
-                <Select
-                  value={newSubject.academicYear}
-                  onValueChange={(value) => setNewSubject(prev => ({ ...prev, academicYear: value }))}
-                >
-                  <SelectTrigger className="mt-1">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="2024-25">2024-25</SelectItem>
-                    <SelectItem value="2023-24">2023-24</SelectItem>
-                    <SelectItem value="2025-26">2025-26</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-
-              {/* Status */}
-              <div>
-                <Label htmlFor="status" className="text-sm font-medium text-gray-700">
-                  Status
-                </Label>
-                <div className="flex items-center space-x-2 mt-1">
-                  <Switch
-                    checked={newSubject.status === 'Active'}
-                    onCheckedChange={(checked) => setNewSubject(prev => ({ 
-                      ...prev, 
-                      status: checked ? 'Active' : 'Inactive' 
-                    }))}
-                  />
-                  <Label className="text-sm text-gray-600">
-                    {newSubject.status}
-                  </Label>
-                </div>
-              </div>
+          <div className="space-y-2">
+            <div className="flex items-center gap-2">
+              <Badge className={`${getSubjectTypeColor(selected?.subjectType || "")} border font-medium text-xs px-2 py-1 flex items-center gap-1`}>
+                {selected ? getSubjectTypeIcon(selected.subjectType) : null}
+                {selected?.subjectType}
+              </Badge>
+              <Badge variant={selected?.status === 'Active' ? 'default' : 'secondary'} className="text-xs">
+                {selected?.status}
+              </Badge>
             </div>
+            <div className="text-sm text-gray-700">Course: {selected?.course}</div>
+            {selected?.sections?.length ? (
+              <div className="text-sm text-gray-700">Sections: {selected.sections.join(', ')}</div>
+            ) : null}
+            <div className="text-sm text-gray-500">Academic Year: {selected?.academicYear}</div>
+            <div className="text-sm text-gray-500">Enrolled: {selected?.enrolledCount ?? 0}</div>
           </div>
-
-          <div className="flex justify-end space-x-3 pt-4 border-t">
-            <Button
-              variant="outline"
-              onClick={() => {
-                setShowAddModal(false);
-                setShowEditModal(false);
-                setSelectedSubject(null);
-                resetForm();
-              }}
-            >
-              Cancel
-            </Button>
-            <Button
-              onClick={showAddModal ? handleAddSubject : handleEditSubject}
-              className="bg-gradient-to-r from-classhive-blue to-classhive-green hover:from-classhive-blue/90 hover:to-classhive-green/90"
-            >
-              <Save className="w-4 h-4 mr-2" />
-              {showAddModal ? "Add Subject" : "Update Subject"}
-            </Button>
-          </div>
+          <DialogFooter>
+            <Button onClick={() => setViewOpen(false)}>Close</Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
 
-      {/* Delete Confirmation Dialog */}
-      <AlertDialog open={showDeleteAlert} onOpenChange={setShowDeleteAlert}>
+      {/* Edit Dialog */}
+      <Dialog open={editOpen} onOpenChange={(o) => setEditOpen(o)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Edit Subject</DialogTitle>
+            <DialogDescription>Update basic subject details</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div className="grid grid-cols-1 gap-2">
+              <Label htmlFor="sname">Subject Name</Label>
+              <Input
+                id="sname"
+                value={editDraft.subjectName ?? ''}
+                onChange={(e) => setEditDraft((d) => ({ ...d, subjectName: e.target.value }))}
+              />
+            </div>
+            <div className="grid grid-cols-1 gap-2">
+              <Label htmlFor="scode">Subject Code</Label>
+              <Input
+                id="scode"
+                value={editDraft.subjectCode ?? ''}
+                onChange={(e) => setEditDraft((d) => ({ ...d, subjectCode: e.target.value }))}
+              />
+            </div>
+            <div className="grid grid-cols-1 gap-2">
+              <Label>Subject Type</Label>
+              <Select
+                value={(editDraft.subjectType as string) ?? ''}
+                onValueChange={(val) => setEditDraft((d) => ({ ...d, subjectType: val as Subject['subjectType'] }))}
+              >
+                <SelectTrigger>
+                  <SelectValue placeholder="Select type" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="Mandatory Theory">Mandatory Theory</SelectItem>
+                  <SelectItem value="Mandatory Practical">Mandatory Practical</SelectItem>
+                  <SelectItem value="Optional Theory">Optional Theory</SelectItem>
+                  <SelectItem value="Optional Practical">Optional Practical</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="flex items-center justify-between">
+              <Label className="mr-2">Active</Label>
+              <Switch
+                checked={(editDraft.status ?? selected?.status) === 'Active'}
+                onCheckedChange={(val) => setEditDraft((d) => ({ ...d, status: val ? 'Active' : 'Inactive' }))}
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setEditOpen(false)}>Cancel</Button>
+            <Button onClick={saveEdit}>Save</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Roster Dialog (simple) */}
+      <Dialog open={rosterOpen} onOpenChange={(o) => setRosterOpen(o)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Roster: {selected?.subjectName}</DialogTitle>
+            <DialogDescription>Quick overview</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2 text-sm text-gray-700">
+            <div>Enrolled: {selected?.enrolledCount ?? 0}</div>
+            <div>Sections: {selected?.sections?.join(', ') || '—'}</div>
+            <div>Teachers: {selected?.teachers?.map(t => t.name).join(', ') || '—'}</div>
+          </div>
+          <DialogFooter>
+            <Button onClick={() => setRosterOpen(false)}>Close</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Delete Confirm */}
+      <AlertDialog open={!!deleteId} onOpenChange={(o) => { if (!o) setDeleteId(null); }}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle className="flex items-center gap-2">
-              <AlertCircle className="w-5 h-5 text-red-600" />
-              Delete Subject
-            </AlertDialogTitle>
+            <AlertDialogTitle>Delete subject?</AlertDialogTitle>
             <AlertDialogDescription>
-              Are you sure you want to delete "{selectedSubject?.subjectName}"? This action cannot be undone.
+              This action cannot be undone. The subject will be removed from the list.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={handleDeleteSubject}
-              className="bg-red-600 hover:bg-red-700"
-            >
-              Delete
-            </AlertDialogAction>
+            <AlertDialogCancel onClick={() => setDeleteId(null)}>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={confirmDelete} className="bg-red-600 hover:bg-red-700">Delete</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-
-      {/* Filter Drawer */}
-      <FilterDrawer
-        isOpen={filterDrawerOpen}
-        onClose={() => setFilterDrawerOpen(false)}
-        options={filterOptions}
-        values={filters}
-        onValuesChange={setFilters}
-        onClearAll={() => setFilters({})}
-      />
     </div>
   );
 }

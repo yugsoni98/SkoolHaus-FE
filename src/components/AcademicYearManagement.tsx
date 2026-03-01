@@ -1,4 +1,5 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
+import React from "react";
 import { motion, AnimatePresence } from "motion/react";
 import { 
   CalendarDays, 
@@ -25,50 +26,22 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } f
 import { Label } from "./ui/label";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "./ui/dropdown-menu";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "./ui/alert-dialog";
-import { toast } from "sonner@2.0.3";
+import { toast } from "sonner";
+import { apiFetch } from "../utils/api";
 import Pagination from "./Pagination";
 import FilterDrawer, { FilterButton, FilterOption, FilterValues } from "./FilterDrawer";
 import MigrationWizard from "./MigrationWizard";
 
 interface AcademicYear {
-  id: string;
+  id: string; // keep string for UI; convert to number when calling API
   name: string;
   startDate: string;
   endDate: string;
   status: 'Active' | 'Archived' | 'Planned';
   createdAt: string;
   updatedAt: string;
+  durationInDays?: number;
 }
-
-const mockAcademicYears: AcademicYear[] = [
-  {
-    id: "1",
-    name: "2024-25",
-    startDate: "2024-04-01",
-    endDate: "2025-03-31",
-    status: "Active",
-    createdAt: "2024-01-15",
-    updatedAt: "2024-03-10"
-  },
-  {
-    id: "2",
-    name: "2023-24",
-    startDate: "2023-04-01",
-    endDate: "2024-03-31",
-    status: "Archived",
-    createdAt: "2023-01-15",
-    updatedAt: "2024-04-01"
-  },
-  {
-    id: "3",
-    name: "2025-26",
-    startDate: "2025-04-01",
-    endDate: "2026-03-31",
-    status: "Planned",
-    createdAt: "2024-03-01",
-    updatedAt: "2024-03-01"
-  }
-];
 
 const filterOptions: FilterOption[] = [
   {
@@ -94,8 +67,12 @@ const filterOptions: FilterOption[] = [
   }
 ];
 
-export default function AcademicYearManagement() {
-  const [academicYears, setAcademicYears] = useState<AcademicYear[]>(mockAcademicYears);
+interface AcademicYearManagementProps {
+  sub_modules?: any[];
+}
+
+export default function AcademicYearManagement({ sub_modules }: AcademicYearManagementProps) {
+  const [academicYears, setAcademicYears] = useState<AcademicYear[]>([]);
   const [searchTerm, setSearchTerm] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
   const [itemsPerPage, setItemsPerPage] = useState(9);
@@ -106,6 +83,81 @@ export default function AcademicYearManagement() {
   const [filters, setFilters] = useState<FilterValues>({});
   const [migrationWizardOpen, setMigrationWizardOpen] = useState(false);
   const [baseYearForMigration, setBaseYearForMigration] = useState<string | null>(null);
+  const [loadingList, setLoadingList] = useState(false);
+  const [currentYearId, setCurrentYearId] = useState<string | null>(null);
+  const BASE_URL = (import.meta as any).env.VITE_API_BASE_URL || "";
+  // Permissions: 13 Add, 14 View, 15 Edit, 16 Delete, 17 Set Current Academic Year
+  const canAdd = Array.isArray(sub_modules) && sub_modules.some((m) => m.id === 13 || m.name === 'Add Academic Year');
+  const canView = Array.isArray(sub_modules) && sub_modules.some((m) => m.id === 14 || m.name === 'View Academic Year');
+  const canEdit = Array.isArray(sub_modules) && sub_modules.some((m) => m.id === 15 || m.name === 'Edit Academic Year');
+  const canDelete = Array.isArray(sub_modules) && sub_modules.some((m) => m.id === 16 || m.name === 'Delete Academic Year');
+
+  const statusNumToLabel = (s: number): AcademicYear['status'] => {
+    switch (s) {
+      case 1: return 'Active';
+      case 2: return 'Planned';
+      case 3: return 'Archived';
+      default: return 'Planned';
+    }
+  };
+  const statusLabelToNum = (s: AcademicYear['status']): number => {
+    switch (s) {
+      case 'Active': return 1;
+      case 'Planned': return 2;
+      case 'Archived': return 3;
+    }
+  };
+
+  const loadAcademicYears = useCallback(async () => {
+    if (!BASE_URL) return;
+    try {
+      setLoadingList(true);
+      const res = await apiFetch(`${BASE_URL}/academic_year/get_acadmic_year`, {
+        method: 'GET',
+        headers: { accept: 'application/json' },
+      });
+  const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data?.detail || data?.message || 'Failed to fetch academic years');
+      const list = Array.isArray(data?.data) ? data.data : [];
+      const mapped: AcademicYear[] = list.map((it: any) => ({
+        id: String(it.id),
+        name: String(it.name ?? ''),
+        startDate: String(it.start_date ?? ''),
+        endDate: String(it.end_date ?? ''),
+        status: statusNumToLabel(Number(it.status)),
+        createdAt: String(it.created_at ?? ''),
+        updatedAt: String(it.updated_at ?? ''),
+        durationInDays: typeof it.duration_in_days === 'number' ? it.duration_in_days : undefined,
+      }));
+      setAcademicYears(mapped);
+  const curr = data?.current_academic_year;
+  if (curr != null) setCurrentYearId(String(curr));
+  // Optionally, you could use data.current_academic_year (label) to set additional UI state if needed.
+    } catch (e: any) {
+      toast.error(e?.message || 'Failed to load academic years');
+    } finally {
+      setLoadingList(false);
+    }
+  }, [BASE_URL]);
+
+  useEffect(() => { void loadAcademicYears(); }, [loadAcademicYears]);
+  useEffect(() => {
+    if (sub_modules) {
+      try {
+        // Safe, structured log for permissions debugging
+        console.log('[AcademicYearManagement] sub_modules:', JSON.parse(JSON.stringify(sub_modules)));
+      } catch {
+        console.log('[AcademicYearManagement] sub_modules:', sub_modules);
+      }
+    }
+  }, [sub_modules]);
+
+  // Refresh list when current academic year changes from header dropdown
+  useEffect(() => {
+    const onYearChanged = () => { void loadAcademicYears(); };
+    window.addEventListener('academic-year:changed', onYearChanged);
+    return () => window.removeEventListener('academic-year:changed', onYearChanged);
+  }, [loadAcademicYears]);
 
   // Apply filters and search
   const getFilteredYears = () => {
@@ -152,18 +204,30 @@ export default function AcademicYearManagement() {
   }, [searchTerm, filters, itemsPerPage]);
 
   const handleAddYear = () => {
+    if (!canAdd) {
+      toast.error('You do not have permission to add academic year');
+      return;
+    }
     setEditingYear(null);
     setIsDialogOpen(true);
   };
 
   const handleEditYear = (year: AcademicYear, e: React.MouseEvent) => {
     e.stopPropagation();
+    if (!canEdit) {
+      toast.error('You do not have permission to edit academic year');
+      return;
+    }
     setEditingYear(year);
     setIsDialogOpen(true);
   };
 
   const handleDeleteClick = (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
+    if (!canDelete) {
+      toast.error('You do not have permission to delete academic year');
+      return;
+    }
     
     // Check if this is the last academic year
     if (academicYears.length <= 1) {
@@ -181,24 +245,32 @@ export default function AcademicYearManagement() {
     setDeleteConfirmId(id);
   };
 
-  const handleArchiveYear = (id: string, e: React.MouseEvent) => {
+  const handleArchiveYear = async (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    
     const year = academicYears.find(y => y.id === id);
     if (!year) return;
-
-    if (year.status === 'Archived') {
-      toast.error("Academic year is already archived.");
-      return;
+    if (!BASE_URL) return;
+    try {
+      const res = await apiFetch(`${BASE_URL}/academic_year/add_academic_year`, {
+        method: 'POST',
+        headers: {
+          accept: 'application/json',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          id: Number(id),
+          start_date: year.startDate,
+          end_date: year.endDate,
+          status: 3, // archived
+        }),
+      });
+      const resp = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(resp?.detail || resp?.message || 'Failed to archive academic year');
+      toast.success(resp?.message || 'Academic year archived successfully');
+      await loadAcademicYears();
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to archive academic year');
     }
-
-    // Archive the year
-    setAcademicYears(prev => prev.map(y => 
-      y.id === id 
-        ? { ...y, status: 'Archived' as const, updatedAt: new Date().toISOString().split('T')[0] }
-        : y
-    ));
-    toast.success("Academic year archived successfully");
   };
 
   const handleStartMigrationWizard = (baseYearId: string, e: React.MouseEvent) => {
@@ -213,15 +285,36 @@ export default function AcademicYearManagement() {
     toast.info(`Viewing details for ${year.name}`);
   };
 
-  const handleDeleteConfirm = () => {
-    if (deleteConfirmId) {
-      setAcademicYears(prev => prev.filter(year => year.id !== deleteConfirmId));
-      toast.success("Academic year deleted successfully");
+  const handleDeleteConfirm = async () => {
+    if (!deleteConfirmId) return;
+    const year = academicYears.find(y => y.id === deleteConfirmId);
+    if (!year) { setDeleteConfirmId(null); return; }
+    if (!BASE_URL) return;
+    try {
+      const res = await apiFetch(`${BASE_URL}/academic_year/add_academic_year`, {
+        method: 'POST',
+        headers: {
+          accept: 'application/json',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          id: Number(deleteConfirmId),
+          start_date: year.startDate,
+          end_date: year.endDate,
+          status: 0, // delete
+        }),
+      });
+      const resp = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(resp?.detail || resp?.message || 'Failed to delete academic year');
+      toast.success(resp?.message || 'Academic year deleted successfully');
       setDeleteConfirmId(null);
+      await loadAcademicYears();
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to delete academic year');
     }
   };
 
-  const handleSaveYear = (yearData: Partial<AcademicYear>) => {
+  const handleSaveYear = async (yearData: Partial<AcademicYear>) => {
     // Validate dates
     if (yearData.startDate && yearData.endDate) {
       const startDate = new Date(yearData.startDate);
@@ -233,29 +326,30 @@ export default function AcademicYearManagement() {
       }
     }
 
-    if (editingYear) {
-      // Update existing year
-      setAcademicYears(prev => prev.map(year => 
-        year.id === editingYear.id 
-          ? { ...year, ...yearData, updatedAt: new Date().toISOString().split('T')[0] }
-          : year
-      ));
-      toast.success("Academic year updated successfully");
-    } else {
-      // Add new year
-      const newYear: AcademicYear = {
-        id: Date.now().toString(),
-        name: yearData.name || "",
-        startDate: yearData.startDate || "",
-        endDate: yearData.endDate || "",
-        status: yearData.status || "Planned",
-        createdAt: new Date().toISOString().split('T')[0],
-        updatedAt: new Date().toISOString().split('T')[0]
+    try {
+      if (!BASE_URL) throw new Error('Missing API base URL');
+      const payload = {
+        id: editingYear ? Number(editingYear.id) : 0,
+        start_date: yearData.startDate,
+        end_date: yearData.endDate,
+        status: statusLabelToNum((yearData.status || 'Planned') as AcademicYear['status']),
       };
-      setAcademicYears(prev => [...prev, newYear]);
-      toast.success("Academic year created successfully");
+      const res = await apiFetch(`${BASE_URL}/academic_year/add_academic_year`, {
+        method: 'POST',
+        headers: {
+          accept: 'application/json',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(payload as any),
+      });
+      const resp = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(resp?.detail || resp?.message || (editingYear ? 'Failed to update academic year' : 'Failed to create academic year'));
+      toast.success(resp?.message || (editingYear ? 'Academic year updated successfully' : 'Academic year created successfully'));
+      setIsDialogOpen(false);
+      await loadAcademicYears();
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to save academic year');
     }
-    setIsDialogOpen(false);
   };
 
   const formatDate = (dateString: string) => {
@@ -266,12 +360,11 @@ export default function AcademicYearManagement() {
     });
   };
 
-  const getYearDuration = (startDate: string, endDate: string) => {
-    const start = new Date(startDate);
-    const end = new Date(endDate);
-    const diffTime = Math.abs(end.getTime() - start.getTime());
-    const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-    const months = Math.floor(diffDays / 30);
+  const getYearDuration = (startDate: string, endDate: string, durationInDays?: number) => {
+    const days = typeof durationInDays === 'number' && durationInDays > 0
+      ? durationInDays
+      : Math.ceil(Math.abs(new Date(endDate).getTime() - new Date(startDate).getTime()) / (1000 * 60 * 60 * 24));
+    const months = Math.floor(days / 30);
     return `${months} months`;
   };
 
@@ -324,8 +417,8 @@ export default function AcademicYearManagement() {
         </div>
       </div>
 
-      {/* Quick Actions Card - Mobile First with Glassmorphism */}
-      {academicYears.length > 0 && (
+  {/* Quick Actions Card - Mobile First with Glassmorphism */}
+  {academicYears.length > 0 && (
         <div className="lg:hidden mb-6">
           <Card className="glassmorphism border-white/30 shadow-lg hover:shadow-xl transition-all duration-300">
             <CardContent className="p-4">
@@ -335,7 +428,7 @@ export default function AcademicYearManagement() {
                   <p className="text-sm text-gray-600/80">Create new year with data migration</p>
                 </div>
                 <Button
-                  onClick={() => setMigrationWizardOpen(true)}
+      onClick={() => setMigrationWizardOpen(true)}
                   size="sm"
                   className="modern-button bg-gradient-to-r from-classhive-orange to-classhive-blue text-white shadow-lg hover:shadow-xl"
                 >
@@ -349,24 +442,34 @@ export default function AcademicYearManagement() {
       )}
 
       {/* Academic Years Grid */}
+      {!canView ? (
+        <div className="py-16 text-center text-gray-600">You do not have permission to view academic years.</div>
+      ) : loadingList && academicYears.length === 0 ? (
+        <div className="py-16 text-center text-gray-500">Loading academic years…</div>
+      ) : (
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 lg:gap-6">
-        {paginatedYears.map((year) => (
-          <AcademicYearCard
-            key={year.id}
-            academicYear={year}
-            onEdit={(e) => handleEditYear(year, e)}
-            onDelete={(e) => handleDeleteClick(year.id, e)}
-            onArchive={(e) => handleArchiveYear(year.id, e)}
-            onStartMigration={(e) => handleStartMigrationWizard(year.id, e)}
-            onView={(e) => handleViewYear(year, e)}
-            formatDate={formatDate}
-            getYearDuration={getYearDuration}
-          />
+    {paginatedYears.map((year) => (
+          <React.Fragment key={year.id}>
+            <AcademicYearCard
+              academicYear={year}
+              onEdit={(e) => handleEditYear(year, e)}
+              onDelete={(e) => handleDeleteClick(year.id, e)}
+              onArchive={(e) => handleArchiveYear(year.id, e)}
+              onStartMigration={(e) => handleStartMigrationWizard(year.id, e)}
+              onView={(e) => handleViewYear(year, e)}
+              formatDate={formatDate}
+              getYearDuration={getYearDuration}
+      currentYearId={currentYearId}
+              canEdit={canEdit}
+              canDelete={canDelete}
+            />
+          </React.Fragment>
         ))}
       </div>
+      )}
 
       {/* Empty State */}
-      {filteredYears.length === 0 && (
+    {canView && filteredYears.length === 0 && (
         <div className="text-center py-12">
           <div className="w-16 h-16 bg-gray-100 rounded-2xl flex items-center justify-center mx-auto mb-4">
             <CalendarDays className="w-8 h-8 text-gray-400" />
@@ -377,7 +480,7 @@ export default function AcademicYearManagement() {
               ? "Try adjusting your search or filter criteria" 
               : "Get started by adding your first academic year"}
           </p>
-          {!searchTerm && getActiveFilterCount() === 0 && (
+      {!searchTerm && getActiveFilterCount() === 0 && canAdd && (
             <Button
               onClick={handleAddYear}
               className="modern-button bg-gradient-to-r from-classhive-orange to-classhive-blue text-white shadow-lg hover:shadow-xl"
@@ -432,7 +535,8 @@ export default function AcademicYearManagement() {
       )}
 
       {/* Floating Action Button with Enhanced Effects */}
-      <motion.div
+  {canAdd && (
+  <motion.div
         className="fixed bottom-6 right-6 z-50"
         initial={{ scale: 0, rotate: -180 }}
         animate={{ scale: 1, rotate: 0 }}
@@ -448,6 +552,7 @@ export default function AcademicYearManagement() {
           <Plus className="w-6 h-6" />
         </Button>
       </motion.div>
+  )}
 
       {/* Academic Year Form Dialog */}
       <AcademicYearDialog
@@ -493,16 +598,14 @@ interface AcademicYearCardProps {
   onStartMigration: (e: React.MouseEvent) => void;
   onView: (e: React.MouseEvent) => void;
   formatDate: (date: string) => string;
-  getYearDuration: (startDate: string, endDate: string) => string;
+  getYearDuration: (startDate: string, endDate: string, durationInDays?: number) => string;
+  currentYearId: string | null;
+  canEdit: boolean;
+  canDelete: boolean;
 }
 
-function AcademicYearCard({ academicYear, onEdit, onDelete, onArchive, onStartMigration, onView, formatDate, getYearDuration }: AcademicYearCardProps) {
-  const isCurrentYear = () => {
-    const now = new Date();
-    const start = new Date(academicYear.startDate);
-    const end = new Date(academicYear.endDate);
-    return now >= start && now <= end;
-  };
+function AcademicYearCard({ academicYear, onEdit, onDelete, onArchive, onStartMigration, onView, formatDate, getYearDuration, currentYearId, canEdit, canDelete }: AcademicYearCardProps) {
+  const isCurrentYear = () => academicYear.id === currentYearId;
 
   return (
     <motion.div
@@ -556,10 +659,12 @@ function AcademicYearCard({ academicYear, onEdit, onDelete, onArchive, onStartMi
                   <Eye className="w-4 h-4 mr-2" />
                   View Details
                 </DropdownMenuItem>
-                <DropdownMenuItem onClick={onEdit} className="text-classhive-green">
-                  <Edit className="w-4 h-4 mr-2" />
-                  Edit
-                </DropdownMenuItem>
+                {canEdit && (
+                  <DropdownMenuItem onClick={onEdit} className="text-classhive-green">
+                    <Edit className="w-4 h-4 mr-2" />
+                    Edit
+                  </DropdownMenuItem>
+                )}
                 {academicYear.status !== 'Archived' && (
                   <DropdownMenuItem onClick={onStartMigration} className="text-classhive-purple">
                     <Copy className="w-4 h-4 mr-2" />
@@ -572,7 +677,7 @@ function AcademicYearCard({ academicYear, onEdit, onDelete, onArchive, onStartMi
                     Archive
                   </DropdownMenuItem>
                 )}
-                {academicYear.status !== 'Active' && (
+                {canDelete && academicYear.status !== 'Active' && (
                   <DropdownMenuItem onClick={onDelete} className="text-red-600">
                     <Trash2 className="w-4 h-4 mr-2" />
                     Delete
@@ -589,7 +694,7 @@ function AcademicYearCard({ academicYear, onEdit, onDelete, onArchive, onStartMi
               <Calendar className="w-4 h-4 text-gray-400 flex-shrink-0" />
               <div className="min-w-0">
                 <p className="text-gray-500 text-xs">Duration</p>
-                <p className="font-medium">{getYearDuration(academicYear.startDate, academicYear.endDate)}</p>
+                <p className="font-medium">{getYearDuration(academicYear.startDate, academicYear.endDate, academicYear.durationInDays)}</p>
               </div>
             </div>
 

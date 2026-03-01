@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import { 
   Bell, 
@@ -14,7 +14,9 @@ import {
 import { Button } from "./ui/button";
 import { Badge } from "./ui/badge";
 import { Avatar, AvatarFallback } from "./ui/avatar";
-import logoImage from 'figma:asset/8846fe07339637756c6807ce3f8a4a3c9f7dbf3e.png';
+import { toast } from "sonner";
+import logoImage from "../assets/8846fe07339637756c6807ce3f8a4a3c9f7dbf3e.png";
+import { apiFetch } from "../utils/api";
 import { User as UserType } from "../App";
 
 interface ModernHeaderProps {
@@ -23,6 +25,7 @@ interface ModernHeaderProps {
   onToggleSidebar: () => void;
   sidebarCollapsed: boolean;
   isMobile: boolean;
+  canSetCurrentAcademicYear?: boolean;
 }
 
 interface Notification {
@@ -61,24 +64,26 @@ const mockNotifications: Notification[] = [
   }
 ];
 
-const academicYears = [
-  { id: "2024-25", label: "2024-25", current: true },
-  { id: "2023-24", label: "2023-24", current: false },
-  { id: "2022-23", label: "2022-23", current: false }
-];
+type AcademicYear = { id: number; label: string };
 
 export default function ModernHeader({ 
   currentUser, 
   onLogout, 
   onToggleSidebar, 
   sidebarCollapsed, 
-  isMobile 
+  isMobile,
+  canSetCurrentAcademicYear = true,
 }: ModernHeaderProps) {
   const [showNotifications, setShowNotifications] = useState(false);
   const [showProfile, setShowProfile] = useState(false);
   const [showAcademicYear, setShowAcademicYear] = useState(false);
   const [notifications, setNotifications] = useState(mockNotifications);
-  const [selectedAcademicYear, setSelectedAcademicYear] = useState("2024-25");
+  const [academicYears, setAcademicYears] = useState<AcademicYear[]>([]);
+  const [loadingYears, setLoadingYears] = useState(false);
+  const [selectedYearId, setSelectedYearId] = useState<number | null>(null);
+  const fetchedOnceRef = useRef(false);
+  const BASE_URL = (import.meta as any).env.VITE_API_BASE_URL || "";
+  const getAuthToken = () => localStorage.getItem("authToken") || "";
 
   const unreadCount = notifications.filter(n => !n.read).length;
 
@@ -110,7 +115,7 @@ export default function ModernHeader({
       .slice(0, 2);
   };
 
-  const getRoleColor = (role: string) => {
+  const getRoleColor = (role: string | number) => {
     switch (role) {
       case 'admin': return 'text-red-600';
       case 'teacher': return 'text-green-600';
@@ -119,7 +124,7 @@ export default function ModernHeader({
     }
   };
 
-  const getRoleLabel = (role: string) => {
+  const getRoleLabel = (role: string | number) => {
     switch (role) {
       case 'admin': return 'Administrator';
       case 'teacher': return 'Teacher';
@@ -127,6 +132,72 @@ export default function ModernHeader({
       default: return 'User';
     }
   };
+
+  const fetchYears = useCallback(async () => {
+    if (fetchedOnceRef.current) return;
+    if (!BASE_URL) return;
+    const token = getAuthToken();
+    if (!token) return;
+    try {
+      fetchedOnceRef.current = true;
+      setLoadingYears(true);
+  const res = await apiFetch(`${BASE_URL}/academic_year/get_acadmic_year`, {
+        method: 'GET',
+        headers: {
+          accept: 'application/json',
+        },
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data?.detail || data?.message || 'Failed to fetch academic years');
+      const list = Array.isArray(data?.data) ? data.data : [];
+      const mapped: AcademicYear[] = list.map((y: any) => ({ id: Number(y.id), label: String(y.name) }));
+      setAcademicYears(mapped);
+      const currentId = Number(data?.current_academic_year);
+      if (Number.isFinite(currentId) && mapped.some(y => y.id === currentId)) {
+        setSelectedYearId(currentId);
+      } else if (mapped.length > 0) {
+        setSelectedYearId(mapped[0].id);
+      }
+    } catch (e) {
+      // silent fail
+    } finally {
+      setLoadingYears(false);
+    }
+  }, [BASE_URL]);
+
+  // initial fetch if token already present
+  useEffect(() => { void fetchYears(); }, [fetchYears]);
+  // listen for token being set post-login
+  useEffect(() => {
+    const onTokenSet = () => { if (!fetchedOnceRef.current) void fetchYears(); };
+    window.addEventListener('auth:token-set', onTokenSet);
+    return () => window.removeEventListener('auth:token-set', onTokenSet);
+  }, [fetchYears]);
+
+  const updateCurrentAcademicYear = useCallback(async (newId: number, prevId: number | null) => {
+    if (!BASE_URL) return;
+    const token = getAuthToken();
+    if (!token) return;
+    try {
+  const res = await apiFetch(`${BASE_URL}/academic_year/set_current_academic_year`, {
+        method: 'POST',
+        headers: {
+          accept: 'application/json',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ id: newId }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data?.detail || data?.message || 'Failed to update academic year');
+      if (toast) toast.success('Academic year updated');
+      try {
+        window.dispatchEvent(new CustomEvent('academic-year:changed', { detail: { id: newId } }));
+      } catch {}
+    } catch (e: any) {
+      if (prevId !== null) setSelectedYearId(prevId);
+      if (toast) toast.error(e?.message || 'Failed to update academic year');
+    }
+  }, [BASE_URL]);
 
   return (
     <>
@@ -170,16 +241,17 @@ export default function ModernHeader({
           {/* Right - Academic Year, Settings/Logout Combined, Notifications and Profile */}
           <div className="flex items-center space-x-2">
             {/* Academic Year Dropdown */}
-            {!isMobile && (
+    {!isMobile && (
               <div className="relative">
                 <Button
                   variant="ghost"
-                  onClick={() => setShowAcademicYear(!showAcademicYear)}
+      onClick={() => !canSetCurrentAcademicYear ? null : setShowAcademicYear(!showAcademicYear)}
+      disabled={!canSetCurrentAcademicYear}
                   className="flex items-center space-x-2 px-3 py-2 hover:bg-gray-100 transition-colors rounded-lg"
                 >
                   <Calendar className="w-4 h-4 text-gray-600" />
                   <span className="text-sm font-medium text-gray-700">
-                    AY {selectedAcademicYear}
+        {academicYears.find(y => y.id === selectedYearId)?.label || 'Select'}
                   </span>
                   <ChevronDown className="w-4 h-4 text-gray-500" />
                 </Button>
@@ -195,24 +267,29 @@ export default function ModernHeader({
                       className="absolute top-full right-0 mt-2 w-48 bg-white/95 backdrop-blur-md rounded-2xl shadow-xl border border-gray-200/80 overflow-hidden z-50"
                     >
                       <div className="p-2">
-                        {academicYears.map((year) => (
+        {academicYears.map((year) => (
                           <Button
                             key={year.id}
                             variant="ghost"
                             onClick={() => {
-                              setSelectedAcademicYear(year.id);
+          const prev = selectedYearId;
+          setSelectedYearId(year.id);
                               setShowAcademicYear(false);
+          void updateCurrentAcademicYear(year.id, prev);
                             }}
                             className={`w-full justify-between text-left p-3 hover:bg-gray-100 transition-colors rounded-lg ${
-                              selectedAcademicYear === year.id ? 'bg-classhive-light-blue text-classhive-blue' : ''
+                              selectedYearId === year.id ? 'bg-classhive-light-blue text-classhive-blue' : ''
                             }`}
                           >
-                            <span>Academic Year {year.label}</span>
-                            {selectedAcademicYear === year.id && (
+                            <span>{year.label}</span>
+                            {selectedYearId === year.id && (
                               <Check className="w-4 h-4" />
                             )}
                           </Button>
                         ))}
+                        {loadingYears && academicYears.length === 0 && (
+                          <div className="px-3 py-2 text-xs text-gray-500">Loading…</div>
+                        )}
                       </div>
                     </motion.div>
                   )}
@@ -253,8 +330,8 @@ export default function ModernHeader({
                         </Avatar>
                         <div>
                           <p className="font-medium text-gray-900 text-sm">{currentUser.name}</p>
-                          <p className={`text-xs font-medium ${getRoleColor(currentUser.role)}`}>
-                            {getRoleLabel(currentUser.role)}
+                          <p className={`text-xs font-medium ${getRoleColor(currentUser.role as any)}`}>
+                            {getRoleLabel(currentUser.role as any)}
                           </p>
                         </div>
                       </div>

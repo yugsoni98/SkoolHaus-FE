@@ -1,5 +1,4 @@
-import React, { useState, useEffect } from "react";
-import LoadingScreen from "./LoadingScreen";
+import React, { useState, useEffect, useMemo } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import { 
   Building2, 
@@ -35,6 +34,7 @@ import { toast } from "sonner";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 // Removed Calendar import; using a year-only list instead
 import { Checkbox } from "./ui/checkbox";
+import { Skeleton } from "./ui/skeleton";
 
 
 // {
@@ -96,11 +96,30 @@ interface InstituteCardsProps {
 }
 
 export default function InstituteCards({ sub_modules }: InstituteCardsProps) {
+  // Derive permissions from sub_modules (ids or names). Defaults: allow all if not provided
+  const permissions = useMemo(() => {
+    const defaults = { canAdd: true, canEdit: true, canDelete: true, canView: true };
+    if (!Array.isArray(sub_modules) || sub_modules.length === 0) return defaults;
+    const names = sub_modules
+      .map((m: any) => (m?.name ?? m?.title ?? "").toString().toLowerCase())
+      .filter(Boolean);
+    const ids: number[] = sub_modules
+      .map((m: any) => Number(m?.id))
+      .filter((n: any) => Number.isFinite(n));
+    const hasAdd = names.some((n) => n.includes("add")) || ids.includes(1);
+    const hasView = names.some((n) => n.includes("view") || n.includes("list") || n.includes("get")) || ids.includes(2);
+    const hasEdit = names.some((n) => n.includes("edit") || n.includes("update")) || ids.includes(3);
+    const hasDelete = names.some((n) => n.includes("delete") || n.includes("remove")) || ids.includes(4);
+    return { canAdd: hasAdd, canEdit: hasEdit, canDelete: hasDelete, canView: hasView };
+  }, [sub_modules]);
+
   useEffect(() => {
     if (sub_modules) {
+      console.log(sub_modules, 'sub_modules → permissions', permissions);
     }
-  }, [sub_modules]);
+  }, [sub_modules, permissions]);
   const [institutes, setInstitutes] = useState<Institute[]>([]);
+  const [loadingInstitutes, setLoadingInstitutes] = useState<boolean>(false);
 
   // Log sub-modules for each institute
   useEffect(() => {
@@ -113,6 +132,7 @@ export default function InstituteCards({ sub_modules }: InstituteCardsProps) {
   }, [institutes]);
   const loadInstitutes = async () => {
     try {
+      setLoadingInstitutes(true);
       const response = await fetch(`${BASE_URL}/institute/get_institutes`, {
         method: 'GET',
         headers: {
@@ -126,6 +146,9 @@ export default function InstituteCards({ sub_modules }: InstituteCardsProps) {
       setInstitutes(institutesData);
     } catch (error) {
       console.error('Error fetching institutes:', error);
+      toast.error('Failed to load institutes');
+    } finally {
+      setLoadingInstitutes(false);
     }
   };
 
@@ -153,18 +176,30 @@ export default function InstituteCards({ sub_modules }: InstituteCardsProps) {
   };
 
   const handleAddInstitute = () => {
+    if (!permissions.canAdd) {
+      toast.error("You don't have permission to add institutes");
+      return;
+    }
     setEditingInstitute(null);
     setIsDialogOpen(true);
   };
 
   const handleEditInstitute = (institute: Institute, e: React.MouseEvent) => {
     e.stopPropagation();
+    if (!permissions.canEdit) {
+      toast.error("You don't have permission to edit institutes");
+      return;
+    }
     setEditingInstitute(institute);
     setIsDialogOpen(true);
   };
 
   const handleDeleteClick = (id: number, e: React.MouseEvent) => {
     e.stopPropagation();
+    if (!permissions.canDelete) {
+      toast.error("You don't have permission to delete institutes");
+      return;
+    }
     setDeleteConfirmId(id);
   };
 
@@ -254,23 +289,59 @@ export default function InstituteCards({ sub_modules }: InstituteCardsProps) {
         />
       </div>
 
-      {/* Institute Cards Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 lg:gap-6">
-        {filteredInstitutes.map((institute) => (
-          <div key={institute.id}>
-            <InstituteCard
-              institute={institute}
-              isExpanded={expandedCard === institute.id}
-              onClick={() => handleCardClick(institute.id)}
-              onEdit={(e) => handleEditInstitute(institute, e)}
-              onDelete={(e) => handleDeleteClick(institute.id, e)}
-            />
+      {/* Institute Cards Grid or Loader */}
+  {loadingInstitutes ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 lg:gap-6">
+          {Array.from({ length: 6 }).map((_, i) => (
+            <Card key={i} className="overflow-hidden bg-white border border-gray-200">
+              <CardContent className="p-0">
+                <div className="p-4 lg:p-6">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2 mb-2">
+                        <Skeleton className="w-8 h-8 rounded-full" />
+                        <Skeleton className="h-5 w-40" />
+                      </div>
+                      <Skeleton className="h-5 w-16 rounded-full" />
+                    </div>
+                    <Skeleton className="h-8 w-8 rounded-md" />
+                  </div>
+                  <div className="flex items-center justify-center mt-4 pt-2 border-t border-gray-100">
+                    <Skeleton className="h-5 w-5 rounded-full" />
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      ) : !permissions.canView ? (
+        <div className="text-center py-12">
+          <div className="w-16 h-16 bg-gray-100 rounded-2xl flex items-center justify-center mx-auto mb-4">
+            <Building2 className="w-8 h-8 text-gray-400" />
           </div>
-        ))}
-      </div>
+          <h3 className="text-gray-900 mb-2">No permission to view institutes</h3>
+          <p className="text-gray-500">Please contact your administrator to request access.</p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 lg:gap-6">
+          {filteredInstitutes.map((institute) => (
+            <div key={institute.id}>
+              <InstituteCard
+                institute={institute}
+                isExpanded={expandedCard === institute.id}
+                onClick={() => handleCardClick(institute.id)}
+                onEdit={(e) => handleEditInstitute(institute, e)}
+                onDelete={(e) => handleDeleteClick(institute.id, e)}
+        showEdit={permissions.canEdit}
+        showDelete={permissions.canDelete}
+              />
+            </div>
+          ))}
+        </div>
+      )}
 
       {/* Empty State */}
-      {filteredInstitutes.length === 0 && (
+  {!loadingInstitutes && filteredInstitutes.length === 0 && (
         <div className="text-center py-12">
           <div className="w-16 h-16 bg-gray-100 rounded-2xl flex items-center justify-center mx-auto mb-4">
             <Building2 className="w-8 h-8 text-gray-400" />
@@ -279,7 +350,7 @@ export default function InstituteCards({ sub_modules }: InstituteCardsProps) {
           <p className="text-gray-500 mb-6">
             {searchTerm ? "Try adjusting your search terms" : "Get started by adding your first institute"}
           </p>
-          {!searchTerm && (
+          {!searchTerm && permissions.canAdd && (
             <Button
               onClick={handleAddInstitute}
               className="bg-gradient-to-r from-classhive-blue to-classhive-green text-white"
@@ -292,7 +363,8 @@ export default function InstituteCards({ sub_modules }: InstituteCardsProps) {
       )}
 
       {/* Floating Action Button */}
-      <motion.div
+  {permissions.canAdd && (
+  <motion.div
         className="fixed bottom-6 right-6 z-50"
         initial={{ scale: 0 }}
         animate={{ scale: 1 }}
@@ -305,7 +377,8 @@ export default function InstituteCards({ sub_modules }: InstituteCardsProps) {
         >
           <Plus className="w-6 h-6" />
         </Button>
-      </motion.div>
+  </motion.div>
+  )}
 
       {/* Institute Form Dialog */}
       <InstituteDialog
@@ -349,9 +422,11 @@ interface InstituteCardProps {
   onClick: () => void;
   onEdit: (e: React.MouseEvent<HTMLButtonElement>) => void;
   onDelete: (e: React.MouseEvent<HTMLButtonElement>) => void;
+  showEdit?: boolean;
+  showDelete?: boolean;
 }
 
-function InstituteCard({ institute, isExpanded, onClick, onEdit, onDelete }: InstituteCardProps) {
+function InstituteCard({ institute, isExpanded, onClick, onEdit, onDelete, showEdit = true, showDelete = true }: InstituteCardProps) {
   const [logoError, setLogoError] = React.useState(false);
 
   const showLogo = institute.logo && !logoError;
@@ -408,27 +483,33 @@ function InstituteCard({ institute, isExpanded, onClick, onEdit, onDelete }: Ins
                   </div>
                 )}
               </div>
-              {/* Action Menu */}
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <button
-                    className="inline-flex items-center justify-center whitespace-nowrap rounded-md text-sm font-medium ring-offset-background transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 hover:bg-accent hover:text-accent-foreground w-8 h-8 p-0 hover:bg-gray-100"
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    <MoreVertical className="w-4 h-4" />
-                  </button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-32">
-                  <DropdownMenuItem onClick={onEdit} className="text-classhive-blue">
-                    <Edit className="w-4 h-4 mr-2" />
-                    Edit
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onClick={onDelete} className="text-red-600">
-                    <Trash2 className="w-4 h-4 mr-2" />
-                    Delete
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
+              {/* Action Menu (hidden if no actions allowed) */}
+              {(showEdit || showDelete) && (
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <button
+                      className="inline-flex items-center justify-center whitespace-nowrap rounded-md text-sm font-medium ring-offset-background transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 hover:bg-accent hover:text-accent-foreground w-8 h-8 p-0 hover:bg-gray-100"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <MoreVertical className="w-4 h-4" />
+                    </button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="w-40">
+                    {showEdit && (
+                      <DropdownMenuItem onClick={onEdit} className="text-classhive-blue">
+                        <Edit className="w-4 h-4 mr-2" />
+                        Edit
+                      </DropdownMenuItem>
+                    )}
+                    {showDelete && (
+                      <DropdownMenuItem onClick={onDelete} className="text-red-600">
+                        <Trash2 className="w-4 h-4 mr-2" />
+                        Delete
+                      </DropdownMenuItem>
+                    )}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              )}
             </div>
 
             {/* Expand/Collapse Indicator */}
