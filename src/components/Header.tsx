@@ -4,6 +4,7 @@ import { ChevronDown, Settings, LogOut, Calendar } from "lucide-react";
 import { Button } from "./ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "./ui/dropdown-menu";
 import logoImage from "../assets/8846fe07339637756c6807ce3f8a4a3c9f7dbf3e.png";
+import { apiFetch } from "../utils/api";
 
 interface HeaderProps {
   currentUser: string;
@@ -17,23 +18,17 @@ export default function Header({ currentUser, pageTitle = "Dashboard" }: HeaderP
   const [loadingYears, setLoadingYears] = useState(false);
 
   const BASE_URL = (import.meta as any).env.VITE_API_BASE_URL || "";
-  const getAuthToken = () => localStorage.getItem("authToken") || "";
   const fetchedOnceRef = useRef(false);
 
   const fetchYears = useCallback(async () => {
     if (fetchedOnceRef.current) return; // avoid duplicate initial calls
     if (!BASE_URL) return;
-    const token = getAuthToken();
-    if (!token) return;
     try {
       fetchedOnceRef.current = true;
       setLoadingYears(true);
-      const res = await fetch(`${BASE_URL}/academic_year/get_acadmic_year`, {
+      const res = await apiFetch(`${BASE_URL}/academic_year/get_acadmic_year`, {
         method: 'GET',
-        headers: {
-          accept: 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
+        headers: { accept: 'application/json' },
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data?.detail || data?.message || 'Failed to fetch academic years');
@@ -90,15 +85,15 @@ export default function Header({ currentUser, pageTitle = "Dashboard" }: HeaderP
           animate={{ opacity: 1, x: 0 }}
           transition={{ duration: 0.5 }}
         >
-          <motion.img 
-            src={logoImage} 
-            alt="ClassHive Logo" 
+          <motion.img
+            src={logoImage}
+            alt="ClassHive Logo"
             className="h-10 w-auto animate-logo-bubble-pop animate-logo-gentle-glow cursor-pointer"
             style={{ background: 'transparent' }}
             whileHover={{ scale: 1.05 }}
             transition={{ type: "spring", stiffness: 400 }}
           />
-          
+
           {/* Page Title - Desktop only */}
           <div className="hidden md:block">
             <h1 className="text-classhive-navy">{pageTitle}</h1>
@@ -141,9 +136,8 @@ export default function Header({ currentUser, pageTitle = "Dashboard" }: HeaderP
                         setSelectedYearId(year.id);
                         setShowYearDropdown(false);
                       }}
-                      className={`w-full px-4 py-3 text-left font-mono text-sm hover:bg-classhive-light-blue transition-colors ${
-                        year.id === selectedYearId ? 'bg-classhive-light-blue text-classhive-blue' : 'text-gray-700'
-                      }`}
+                      className={`w-full px-4 py-3 text-left font-mono text-sm hover:bg-classhive-light-blue transition-colors ${year.id === selectedYearId ? 'bg-classhive-light-blue text-classhive-blue' : 'text-gray-700'
+                        }`}
                       whileHover={{ backgroundColor: '#dbeafe' }}
                       whileTap={{ scale: 0.98 }}
                     >
@@ -172,21 +166,21 @@ export default function Header({ currentUser, pageTitle = "Dashboard" }: HeaderP
                 <p className="text-sm text-classhive-dark-gray">Signed in as</p>
                 <p className="text-sm font-medium text-classhive-navy">{currentUser}</p>
               </div>
-              
+
               <DropdownMenuItem onClick={handleSettings} className="flex items-center space-x-2 cursor-pointer">
                 <Settings className="w-4 h-4" />
                 <span>Account Settings</span>
               </DropdownMenuItem>
-              
+
               <DropdownMenuItem className="flex items-center space-x-2 cursor-pointer">
                 <Settings className="w-4 h-4" />
                 <span>System Settings</span>
               </DropdownMenuItem>
-              
+
               <DropdownMenuSeparator />
-              
-              <DropdownMenuItem 
-                onClick={handleLogout} 
+
+              <DropdownMenuItem
+                onClick={handleLogout}
                 className="flex items-center space-x-2 cursor-pointer text-red-600 hover:text-red-700 hover:bg-red-50"
               >
                 <LogOut className="w-4 h-4" />
@@ -199,8 +193,8 @@ export default function Header({ currentUser, pageTitle = "Dashboard" }: HeaderP
 
       {/* Click outside to close year dropdown */}
       {showYearDropdown && (
-        <div 
-          className="fixed inset-0 z-30" 
+        <div
+          className="fixed inset-0 z-30"
           onClick={() => setShowYearDropdown(false)}
         />
       )}

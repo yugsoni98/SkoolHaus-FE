@@ -1,12 +1,12 @@
 import React, { useState, useEffect, useMemo } from "react";
 import { motion, AnimatePresence } from "motion/react";
-import { 
-  Building2, 
-  Plus, 
-  Search, 
-  MoreVertical, 
-  Edit, 
-  Trash2, 
+import {
+  Building2,
+  Plus,
+  Search,
+  MoreVertical,
+  Edit,
+  Trash2,
   MapPin,
   Phone,
   Mail,
@@ -35,6 +35,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 // Removed Calendar import; using a year-only list instead
 import { Checkbox } from "./ui/checkbox";
 import { Skeleton } from "./ui/skeleton";
+import { apiFetch } from "../utils/api";
 
 
 // {
@@ -87,9 +88,6 @@ interface Institute {
 
 
 const BASE_URL = (import.meta as any).env.VITE_API_BASE_URL || "";
-function getAuthToken() {
-  return localStorage.getItem("authToken") || "";
-}
 
 interface InstituteCardsProps {
   sub_modules?: any;
@@ -133,11 +131,10 @@ export default function InstituteCards({ sub_modules }: InstituteCardsProps) {
   const loadInstitutes = async () => {
     try {
       setLoadingInstitutes(true);
-      const response = await fetch(`${BASE_URL}/institute/get_institutes`, {
+      const response = await apiFetch(`${BASE_URL}/institute/get_institutes`, {
         method: 'GET',
         headers: {
           'accept': 'application/json',
-          'Authorization': `Bearer ${getAuthToken()}`
         }
       });
       if (!response.ok) throw new Error('Failed to fetch institutes');
@@ -214,8 +211,8 @@ export default function InstituteCards({ sub_modules }: InstituteCardsProps) {
   // Save institute: add via backend, edit stays local until update API is available
   const handleSaveInstitute = async (instituteData: Partial<Institute>) => {
     if (editingInstitute) {
-      setInstitutes(prev => prev.map(inst => 
-        inst.id === editingInstitute.id 
+      setInstitutes(prev => prev.map(inst =>
+        inst.id === editingInstitute.id
           ? { ...inst, ...instituteData, updated_at: new Date().toISOString() }
           : inst
       ));
@@ -224,7 +221,8 @@ export default function InstituteCards({ sub_modules }: InstituteCardsProps) {
       return;
     }
 
-    const modulesCsv = ((instituteData as any).modules || []).join(',');
+    // API expects module_ids as an integer array, NOT a CSV string
+    const moduleIds = ((instituteData as any).modules || []).map(Number).filter(Boolean);
     const payload = {
       name: instituteData.name || "",
       address: instituteData.address || "",
@@ -234,15 +232,14 @@ export default function InstituteCards({ sub_modules }: InstituteCardsProps) {
       established_year: instituteData.established_year ?? new Date().getFullYear(),
       logo: instituteData.logo || "",
       type: instituteData.type === 1 ? 1 : 0,
-      module_ids: modulesCsv,
+      module_ids: moduleIds,
     };
     try {
-      const res = await fetch(`${BASE_URL}/institute/add_institute`, {
+      const res = await apiFetch(`${BASE_URL}/institute/add_institute`, {
         method: 'POST',
         headers: {
           'accept': 'application/json',
           'Content-Type': 'application/json',
-          'Authorization': `Bearer ${getAuthToken()}`,
         },
         body: JSON.stringify(payload),
       });
@@ -290,7 +287,7 @@ export default function InstituteCards({ sub_modules }: InstituteCardsProps) {
       </div>
 
       {/* Institute Cards Grid or Loader */}
-  {loadingInstitutes ? (
+      {loadingInstitutes ? (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 lg:gap-6">
           {Array.from({ length: 6 }).map((_, i) => (
             <Card key={i} className="overflow-hidden bg-white border border-gray-200">
@@ -332,8 +329,8 @@ export default function InstituteCards({ sub_modules }: InstituteCardsProps) {
                 onClick={() => handleCardClick(institute.id)}
                 onEdit={(e) => handleEditInstitute(institute, e)}
                 onDelete={(e) => handleDeleteClick(institute.id, e)}
-        showEdit={permissions.canEdit}
-        showDelete={permissions.canDelete}
+                showEdit={permissions.canEdit}
+                showDelete={permissions.canDelete}
               />
             </div>
           ))}
@@ -341,7 +338,7 @@ export default function InstituteCards({ sub_modules }: InstituteCardsProps) {
       )}
 
       {/* Empty State */}
-  {!loadingInstitutes && filteredInstitutes.length === 0 && (
+      {!loadingInstitutes && filteredInstitutes.length === 0 && (
         <div className="text-center py-12">
           <div className="w-16 h-16 bg-gray-100 rounded-2xl flex items-center justify-center mx-auto mb-4">
             <Building2 className="w-8 h-8 text-gray-400" />
@@ -363,22 +360,22 @@ export default function InstituteCards({ sub_modules }: InstituteCardsProps) {
       )}
 
       {/* Floating Action Button */}
-  {permissions.canAdd && (
-  <motion.div
-        className="fixed bottom-6 right-6 z-50"
-        initial={{ scale: 0 }}
-        animate={{ scale: 1 }}
-        transition={{ delay: 0.3, type: "spring", stiffness: 260, damping: 20 }}
-      >
-        <Button
-          onClick={handleAddInstitute}
-          size="lg"
-          className="w-14 h-14 rounded-full bg-gradient-to-r from-classhive-blue to-classhive-green hover:from-classhive-blue/90 hover:to-classhive-green/90 text-white shadow-lg hover:shadow-xl transition-all duration-300 hover:scale-110"
+      {permissions.canAdd && (
+        <motion.div
+          className="fixed bottom-6 right-6 z-50"
+          initial={{ scale: 0 }}
+          animate={{ scale: 1 }}
+          transition={{ delay: 0.3, type: "spring", stiffness: 260, damping: 20 }}
         >
-          <Plus className="w-6 h-6" />
-        </Button>
-  </motion.div>
-  )}
+          <Button
+            onClick={handleAddInstitute}
+            size="lg"
+            className="w-14 h-14 rounded-full bg-gradient-to-r from-classhive-blue to-classhive-green hover:from-classhive-blue/90 hover:to-classhive-green/90 text-white shadow-lg hover:shadow-xl transition-all duration-300 hover:scale-110"
+          >
+            <Plus className="w-6 h-6" />
+          </Button>
+        </motion.div>
+      )}
 
       {/* Institute Form Dialog */}
       <InstituteDialog
@@ -402,7 +399,7 @@ export default function InstituteCards({ sub_modules }: InstituteCardsProps) {
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction 
+            <AlertDialogAction
               onClick={handleDeleteConfirm}
               className="bg-red-500 hover:bg-red-600 text-white"
             >
@@ -439,7 +436,7 @@ function InstituteCard({ institute, isExpanded, onClick, onEdit, onDelete, showE
       transition={{ duration: 0.3 }}
       className="w-full"
     >
-      <Card 
+      <Card
         className="cursor-pointer hover:shadow-lg transition-all duration-300 overflow-hidden bg-white border border-gray-200 hover:border-gray-300"
         onClick={onClick}
       >
@@ -465,13 +462,12 @@ function InstituteCard({ institute, isExpanded, onClick, onEdit, onDelete, showE
                     {institute.name}
                   </h3>
                 </div>
-                <Badge 
+                <Badge
                   variant={institute.status === 1 ? 'default' : 'secondary'}
-                  className={`text-xs ${
-                    institute.status === 1
-                      ? 'bg-green-100 text-green-700 hover:bg-green-100' 
+                  className={`text-xs ${institute.status === 1
+                      ? 'bg-green-100 text-green-700 hover:bg-green-100'
                       : 'bg-gray-100 text-gray-600 hover:bg-gray-100'
-                  }`}
+                    }`}
                 >
                   {institute.status === 1 ? 'Active' : 'Inactive'}
                 </Badge>
@@ -546,9 +542,9 @@ function InstituteCard({ institute, isExpanded, onClick, onEdit, onDelete, showE
                     </div>
 
                     {/* Established Year */}
-          {typeof institute.established_year === 'number' && (
+                    {typeof institute.established_year === 'number' && (
                       <div className="flex items-center gap-2 text-sm">
-            <CalendarIcon className="w-4 h-4 text-gray-400 flex-shrink-0" />
+                        <CalendarIcon className="w-4 h-4 text-gray-400 flex-shrink-0" />
                         <div>
                           <p className="text-gray-500 text-xs">Established Year</p>
                           <p className="font-medium">{institute.established_year}</p>
@@ -668,11 +664,10 @@ function InstituteDialog({ open, onOpenChange, institute, onSave }: InstituteDia
     if (!open) return;
     const fetchModules = async () => {
       try {
-        const response = await fetch(`${BASE_URL}/institute/get_modules`, {
+        const response = await apiFetch(`${BASE_URL}/institute/get_modules`, {
           method: 'GET',
           headers: {
             'accept': 'application/json',
-            'Authorization': `Bearer ${getAuthToken()}`,
           },
         });
         const data = await response.json();
@@ -680,8 +675,8 @@ function InstituteDialog({ open, onOpenChange, institute, onSave }: InstituteDia
         const list = Array.isArray((data as any).modules)
           ? (data as any).modules
           : Array.isArray((data as any).data)
-          ? (data as any).data
-          : [];
+            ? (data as any).data
+            : [];
         const mapped = list
           .map((m: any) => ({
             id: String(m.id ?? m.module_id ?? m.value ?? m.code ?? ''),
@@ -707,8 +702,8 @@ function InstituteDialog({ open, onOpenChange, institute, onSave }: InstituteDia
         status: institute.status,
         website: institute.website || "",
         established_year: institute.established_year || new Date().getFullYear(),
-  logo: institute.logo || "",
-  modules: institute.modules || []
+        logo: institute.logo || "",
+        modules: institute.modules || []
       });
     } else {
       setFormData({
@@ -720,8 +715,8 @@ function InstituteDialog({ open, onOpenChange, institute, onSave }: InstituteDia
         status: 1,
         website: "",
         established_year: new Date().getFullYear(),
-  logo: "",
-  modules: []
+        logo: "",
+        modules: []
       });
     }
   }, [institute]);
@@ -747,14 +742,14 @@ function InstituteDialog({ open, onOpenChange, institute, onSave }: InstituteDia
     // Required validations
     const email = formData.email?.trim() || "";
     const phone = formData.phone_number?.trim() || "";
-      if (!email) {
-        newErrors.email = "Email is required";
-        toast.error("Email is required");
-      }
-      if (!phone) {
-        newErrors.phone_number = "Phone is required";
-        toast.error("Phone is required");
-      }
+    if (!email) {
+      newErrors.email = "Email is required";
+      toast.error("Email is required");
+    }
+    if (!phone) {
+      newErrors.phone_number = "Phone is required";
+      toast.error("Phone is required");
+    }
     // Email format (basic RFC5322-friendly)
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/i;
     if (email && !emailRegex.test(email)) newErrors.email = "Enter a valid email address";
@@ -765,9 +760,9 @@ function InstituteDialog({ open, onOpenChange, institute, onSave }: InstituteDia
     }
     setErrors(newErrors);
     if (Object.keys(newErrors).length > 0) return;
-  // Prepare modules as comma-separated IDs string for backend
-  const modulesCsv = (formData.modules || []).join(',');
-  console.log('Submitting modules CSV:', modulesCsv);
+    // Prepare modules as comma-separated IDs string for backend
+    const modulesCsv = (formData.modules || []).join(',');
+    console.log('Submitting modules CSV:', modulesCsv);
     onSave(formData);
   };
 
@@ -826,11 +821,10 @@ function InstituteDialog({ open, onOpenChange, institute, onSave }: InstituteDia
                           <button
                             key={year}
                             type="button"
-                            className={`text-sm px-2 py-1 rounded border ${
-                              formData.established_year === year
+                            className={`text-sm px-2 py-1 rounded border ${formData.established_year === year
                                 ? 'bg-classhive-blue text-white border-classhive-blue'
                                 : 'bg-white hover:bg-gray-50 border-gray-200'
-                            }`}
+                              }`}
                             onClick={() => {
                               setFormData(prev => ({ ...prev, established_year: year }));
                               setYearPickerOpen(false);

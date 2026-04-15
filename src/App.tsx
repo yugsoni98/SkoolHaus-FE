@@ -5,7 +5,7 @@ import AcademicYearSetupWizard from "./components/AcademicYearSetupWizard";
 import UnifiedDashboard from "./components/UnifiedDashboard";
 import { Toaster, toast } from "sonner";
 import AnimatedBackground from "./components/AnimatedBackground";
-import { permission } from "process";
+import { apiFetch } from "./utils/api";
 
 export interface User {
   username: string;
@@ -62,13 +62,7 @@ export default function App() {
     }
   }, []);
 
-  // Debug logging for state
-  console.log("App State:", {
-    isAuthenticated,
-    currentUser,
-    showPasswordReset,
-    showAcademicYearSetup
-  });
+
 
   // Handle login result from API
   const handleLogin = (loginResult: any) => {
@@ -94,7 +88,7 @@ export default function App() {
       // Notify listeners that the auth token is now available
       try {
         window.dispatchEvent(new Event('auth:token-set'));
-      } catch {}
+      } catch { }
     }
     // Only show password reset if login_flag is 0
     if (loginResult.user.login_flag === 0) {
@@ -128,32 +122,30 @@ export default function App() {
     };
     // fire-and-forget logout API if we have config and token
     if (BASE_URL && token) {
-      fetch(`${BASE_URL}/auth/logout`, {
+      apiFetch(`${BASE_URL}/auth/logout`, {
         method: 'POST',
         headers: {
           accept: 'application/json',
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({ token }),
       })
-      .then(async (res) => {
-        let data: any = undefined;
-        try { data = await res.json(); } catch {}
-        if (!res.ok) throw new Error(data?.detail || data?.message || 'Logout failed');
-        toast.success('Logged out successfully');
-      })
-      .catch((e) => {
-        toast.error(e?.message || 'Logout failed');
-      })
-      .finally(() => doCleanup());
+        .then(async (res) => {
+          let data: any = undefined;
+          try { data = await res.json(); } catch { }
+          if (!res.ok) throw new Error(data?.detail || data?.message || 'Logout failed');
+          toast.success('Logged out successfully');
+        })
+        .catch((e) => {
+          toast.error(e?.message || 'Logout failed');
+        })
+        .finally(() => doCleanup());
     } else {
       doCleanup();
     }
   };
 
   const handlePasswordReset = () => {
-    console.log("handlePasswordReset called");
     setShowPasswordReset(false);
     // After password reset, check acadmic_year_flag and role
     if (currentUser && currentUser.acadmic_year_flag === 0 && currentUser.role === 2) {
@@ -186,7 +178,7 @@ export default function App() {
     }
     return (
       <>
-        <PasswordReset 
+        <PasswordReset
           currentUser={currentUser}
           onPasswordReset={handlePasswordReset}
         />
@@ -202,7 +194,7 @@ export default function App() {
     }
     return (
       <>
-        <AcademicYearSetupWizard 
+        <AcademicYearSetupWizard
           currentUser={currentUser}
           onAcademicYearCreated={handleAcademicYearCreated}
         />
@@ -220,11 +212,11 @@ export default function App() {
         'dashboard': 'dashboard',
         'institute-management': 'Institute Management',
         'role-management': 'Role Management',
-  'academic-year': 'Academic Year',
+        'academic-year': 'Academic Year',
         'students': 'students',
         'teachers': 'teachers',
-  'classes': 'School Course',
-  'school-course': 'School Course',
+        'classes': 'School Course',
+        'school-course': 'School Course',
         'sections': 'sections',
         'subjects': 'subjects',
         'exams': 'exams',
@@ -265,8 +257,8 @@ export default function App() {
     }
     return (
       <>
-        <UnifiedDashboard 
-          currentUser={currentUser} 
+        <UnifiedDashboard
+          currentUser={currentUser}
           onLogout={handleLogout}
           permissions={currentUser.permissions || []}
           dashboardActiveModule={activeModule}

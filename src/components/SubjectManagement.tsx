@@ -1,6 +1,7 @@
 import React, { useState } from "react";
+import { apiFetch } from "../utils/api";
 import { motion } from "motion/react";
-import { 
+import {
   MoreHorizontal,
   Edit,
   Trash2,
@@ -88,14 +89,14 @@ export function SubjectCard({ subject, onExpand, onEdit, onDelete, onViewRoster 
     if ((e.target as HTMLElement).closest('.action-button')) {
       return;
     }
-  onExpand(subject);
+    onExpand(subject);
   };
 
   return (
     <motion.div
       initial={{ opacity: 0, y: 20 }}
       animate={{ opacity: 1, y: 0 }}
-      whileHover={{ 
+      whileHover={{
         scale: 1.02,
         y: -6,
         boxShadow: "0 20px 40px rgba(0, 0, 0, 0.1)"
@@ -104,15 +105,14 @@ export function SubjectCard({ subject, onExpand, onEdit, onDelete, onViewRoster 
       onHoverStart={() => setIsHovered(true)}
       onHoverEnd={() => setIsHovered(false)}
     >
-      <Card 
+      <Card
         className="cursor-pointer border-gray-200 hover:border-primary/30 transition-all duration-200 bg-white relative overflow-hidden"
         onClick={handleCardClick}
       >
         {/* Top accent stripe based on subject type */}
-        <div className={`absolute top-0 left-0 right-0 h-1 ${
-          subjectType.includes('Theory') ? 'bg-blue-500' : 'bg-green-500'
-        }`} />
-        
+        <div className={`absolute top-0 left-0 right-0 h-1 ${subjectType.includes('Theory') ? 'bg-blue-500' : 'bg-green-500'
+          }`} />
+
         <CardContent className="p-6">
           <div className="space-y-4">
             {/* Header with title and actions */}
@@ -158,7 +158,7 @@ export function SubjectCard({ subject, onExpand, onEdit, onDelete, onViewRoster 
                       <Users className="w-4 h-4 mr-2" />
                       View Roster
                     </DropdownMenuItem>
-                    <DropdownMenuItem 
+                    <DropdownMenuItem
                       onClick={() => onDelete(subject.id)}
                       className="text-red-600"
                     >
@@ -190,17 +190,17 @@ export function SubjectCard({ subject, onExpand, onEdit, onDelete, onViewRoster 
             </div>
 
             {/* Sections (if any) */}
-      {sectionsArr.length > 0 && (
+            {sectionsArr.length > 0 && (
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="text-xs text-gray-500">Sections:</span>
-        {sectionsArr.slice(0, 2).map((section, idx) => (
+                {sectionsArr.slice(0, 2).map((section, idx) => (
                   <Badge key={idx} variant="outline" className="text-xs px-2 py-1">
                     {section}
                   </Badge>
                 ))}
-        {sectionsArr.length > 2 && (
+                {sectionsArr.length > 2 && (
                   <Badge variant="outline" className="text-xs px-2 py-1">
-          +{sectionsArr.length - 2} more
+                    +{sectionsArr.length - 2} more
                   </Badge>
                 )}
               </div>
@@ -208,7 +208,7 @@ export function SubjectCard({ subject, onExpand, onEdit, onDelete, onViewRoster 
 
             {/* Bottom stats */}
             <div className="flex items-center justify-between pt-2 border-t border-gray-100">
-              <Badge 
+              <Badge
                 variant={status === 'Active' ? 'default' : 'secondary'}
                 className="text-xs"
               >
@@ -329,12 +329,12 @@ export default function SubjectManagement({ sub_modules }: { sub_modules?: any[]
       prev.map((it) =>
         it.id === selected.id
           ? {
-              ...it,
-              subjectName: editDraft.subjectName ?? it.subjectName,
-              subjectCode: editDraft.subjectCode ?? it.subjectCode,
-              subjectType: (editDraft.subjectType as Subject["subjectType"]) ?? it.subjectType,
-              status: (editDraft.status as Subject["status"]) ?? it.status,
-            }
+            ...it,
+            subjectName: editDraft.subjectName ?? it.subjectName,
+            subjectCode: editDraft.subjectCode ?? it.subjectCode,
+            subjectType: (editDraft.subjectType as Subject["subjectType"]) ?? it.subjectType,
+            status: (editDraft.status as Subject["status"]) ?? it.status,
+          }
           : it
       )
     );
@@ -358,11 +358,10 @@ export default function SubjectManagement({ sub_modules }: { sub_modules?: any[]
 
   // Load courses from API
   React.useEffect(() => {
-    const token = localStorage.getItem('token') || localStorage.getItem('authToken') || '';
-    fetch('http://127.0.0.1:8003/course/course_dd', {
+    const base = ((import.meta as any)?.env?.VITE_API_BASE_URL) || '';
+    apiFetch(`${base}/course/course_dd`, {
       headers: {
         'accept': 'application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
     })
       .then((res) => res.json())
@@ -384,13 +383,12 @@ export default function SubjectManagement({ sub_modules }: { sub_modules?: any[]
       setAddDraft((d) => ({ ...d, sections: [] }));
       return;
     }
-    const token = localStorage.getItem('token') || localStorage.getItem('authToken') || '';
-    fetch('http://127.0.0.1:8003/course/section_dd', {
+    const base = ((import.meta as any)?.env?.VITE_API_BASE_URL) || '';
+    apiFetch(`${base}/course/section_dd`, {
       method: 'POST',
       headers: {
         'accept': 'application/json',
         'Content-Type': 'application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
       body: JSON.stringify({ course_ids: selectedCourseIds }),
     })
@@ -435,36 +433,35 @@ export default function SubjectManagement({ sub_modules }: { sub_modules?: any[]
   }, [addDraft.subjectType]);
   const handleAdd = async () => {
     const name = (addDraft.subjectName || '').trim();
-  const type = addDraft.subjectType as Subject['subjectType'];
-  if (!name || !type || selectedCourseIds.length === 0) return;
-  // Sections: if optional -> use selected, else select all
+    const type = addDraft.subjectType as Subject['subjectType'];
+    if (!name || !type || selectedCourseIds.length === 0) return;
+    // Sections: if optional -> use selected, else select all
     const isOptional = type === 'Optional Theory' || type === 'Optional Practical';
     // Map type to numeric code: 0 MT, 1 MP, 2 OT, 3 OP
     const typeCode = (
       type === 'Mandatory Theory' ? 0 :
-      type === 'Mandatory Practical' ? 1 :
-      type === 'Optional Theory' ? 2 : 3
+        type === 'Mandatory Practical' ? 1 :
+          type === 'Optional Theory' ? 2 : 3
     );
 
     // Build per-course sections using IDs
     const coursesPayload = selectedCourseIds.map((cid) => {
       const sectionsForCourse = sectionOptions.filter((s) => s.course_id === cid);
-      const selectedIds = isOptional
+      // API expects sections as plain integer IDs
+      const sectionIds = isOptional
         ? selectedSectionKeys
-            .filter((k) => Number(k.split(':')[0]) === cid)
-            .map((k) => {
-              const name = k.split(':')[1];
-              const match = sectionsForCourse.find((s) => s.name === name);
-              return match ? match.id : null;
-            })
-            .filter((id): id is number => id !== null)
+          .filter((k) => Number(k.split(':')[0]) === cid)
+          .map((k) => {
+            const name = k.split(':')[1];
+            const match = sectionsForCourse.find((s) => s.name === name);
+            return match ? match.id : null;
+          })
+          .filter((id): id is number => id !== null)
         : sectionsForCourse.map((s) => s.id);
-      // API expects sections as objects, not primitive IDs
-      const sectionsObjects = selectedIds.map((sid) => ({ section_id: sid }));
-      return { course_id: cid, sections: sectionsObjects };
+      return { course_id: cid, sections: sectionIds };
     });
 
-  const base = ((import.meta as any)?.env?.VITE_API_BASE_URL) || 'http://localhost:8003';
+    const base = ((import.meta as any)?.env?.VITE_API_BASE_URL) || '';
     const payload = {
       name,
       code: addDraft.subjectCode || '',
@@ -473,14 +470,11 @@ export default function SubjectManagement({ sub_modules }: { sub_modules?: any[]
     };
 
     try {
-    // Include auth token like other APIs
-    const token = localStorage.getItem('token') || localStorage.getItem('authToken') || '';
-      const res = await fetch(`${base}/subject/add_subjects/`, {
+      const res = await apiFetch(`${base}/subject/add_subjects/`, {
         method: 'POST',
         headers: {
           'accept': 'application/json',
           'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
         body: JSON.stringify(payload),
       });
@@ -529,7 +523,7 @@ export default function SubjectManagement({ sub_modules }: { sub_modules?: any[]
           </div>
           Subject Management
         </h1>
-  <p className="text-gray-600">Manage subjects, their types, and assignments</p>
+        <p className="text-gray-600">Manage subjects, their types, and assignments</p>
       </div>
 
       {subjects.length === 0 ? (
@@ -729,7 +723,7 @@ export default function SubjectManagement({ sub_modules }: { sub_modules?: any[]
                   </>
                 )}
 
-                
+
                 {/* Active toggle removed per requirements */}
               </div>
               <DialogFooter>
