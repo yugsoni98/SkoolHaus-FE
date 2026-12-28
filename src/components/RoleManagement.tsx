@@ -1,11 +1,11 @@
 import { useState, useEffect, useMemo } from "react";
 import { motion, AnimatePresence } from "motion/react";
-import { 
-  Shield, 
-  Plus, 
-  Search, 
-  Edit, 
-  Trash2, 
+import {
+  Shield,
+  Plus,
+  Search,
+  Edit,
+  Trash2,
   Users,
   ChevronDown,
   ChevronRight,
@@ -25,6 +25,7 @@ import { Checkbox } from "./ui/checkbox";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "./ui/alert-dialog";
 import { toast } from "sonner";
 import { Skeleton } from "./ui/skeleton";
+import { apiFetch } from "../utils/api";
 
 interface Role {
   id: string;
@@ -97,11 +98,9 @@ export default function RoleManagement({ sub_modules }: RoleManagementProps) {
     setLoading(true);
     setLoadError(null);
     try {
-      const token = localStorage.getItem("authToken");
-      const res = await fetch(`${baseUrl}/institute/get_roles`, {
+      const res = await apiFetch(`${baseUrl}/institute/get_roles`, {
         headers: {
           accept: "application/json",
-          ...(token ? { Authorization: `Bearer ${token}` } : {})
         }
       });
       const data = await res.json().catch(() => ({}));
@@ -185,13 +184,11 @@ export default function RoleManagement({ sub_modules }: RoleManagementProps) {
       return;
     }
     try {
-      const token = localStorage.getItem("authToken");
-      const res = await fetch(`${baseUrl}/institute/add_role`, {
+      const res = await apiFetch(`${baseUrl}/institute/add_role`, {
         method: "POST",
         headers: {
           accept: "application/json",
           "Content-Type": "application/json",
-          ...(token ? { Authorization: `Bearer ${token}` } : {})
         },
         body: JSON.stringify({
           id: Number(role.id),
@@ -230,13 +227,11 @@ export default function RoleManagement({ sub_modules }: RoleManagementProps) {
     };
     try {
       setSavingRole(true);
-      const token = localStorage.getItem("authToken");
-      const res = await fetch(`${baseUrl}/institute/add_role`, {
+      const res = await apiFetch(`${baseUrl}/institute/add_role`, {
         method: "POST",
         headers: {
           accept: "application/json",
           "Content-Type": "application/json",
-          ...(token ? { Authorization: `Bearer ${token}` } : {})
         },
         body: JSON.stringify(payload)
       });
@@ -253,8 +248,8 @@ export default function RoleManagement({ sub_modules }: RoleManagementProps) {
   };
 
   const toggleModule = (moduleId: string) => {
-    setExpandedModules(prev => 
-      prev.includes(moduleId) 
+    setExpandedModules(prev =>
+      prev.includes(moduleId)
         ? prev.filter(id => id !== moduleId)
         : [...prev, moduleId]
     );
@@ -289,13 +284,11 @@ export default function RoleManagement({ sub_modules }: RoleManagementProps) {
       setPermissionsLoading(true);
       setPermissionModules([]);
       setSelectedSubmoduleIds([]);
-      const token = localStorage.getItem("authToken");
-      const res = await fetch(`${baseUrl}/institute/get_role_permissions`, {
+      const res = await apiFetch(`${baseUrl}/institute/get_role_permissions`, {
         method: "POST",
         headers: {
           accept: "application/json",
           "Content-Type": "application/json",
-          ...(token ? { Authorization: `Bearer ${token}` } : {})
         },
         body: JSON.stringify({ role_id: roleId })
       });
@@ -390,7 +383,7 @@ export default function RoleManagement({ sub_modules }: RoleManagementProps) {
         </div>
       )}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 lg:gap-6">
-  {!loading && rolePerms.canViewRole && filteredRoles.map((role) => (
+        {!loading && rolePerms.canViewRole && filteredRoles.map((role) => (
           <motion.div
             key={role.id}
             initial={{ opacity: 0, y: 20 }}
@@ -401,11 +394,10 @@ export default function RoleManagement({ sub_modules }: RoleManagementProps) {
               <CardHeader className="pb-3">
                 <div className="flex items-start justify-between">
                   <div className="flex items-center gap-3">
-                    <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${
-                      role.isSystem 
-                        ? 'bg-gradient-to-br from-red-500 to-red-600' 
-                        : 'bg-gradient-to-br from-classhive-purple to-classhive-blue'
-                    }`}>
+                    <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${role.isSystem
+                      ? 'bg-gradient-to-br from-red-500 to-red-600'
+                      : 'bg-gradient-to-br from-classhive-purple to-classhive-blue'
+                      }`}>
                       <Shield className="w-5 h-5 text-white" />
                     </div>
                     <div>
@@ -421,41 +413,41 @@ export default function RoleManagement({ sub_modules }: RoleManagementProps) {
               </CardHeader>
               <CardContent className="space-y-4">
                 <p className="text-sm text-gray-600 line-clamp-2">{role.description}</p>
-                
-                 <div className="flex items-center justify-between text-sm">
+
+                <div className="flex items-center justify-between text-sm">
                   <div className="flex items-center gap-1 text-gray-500">
                     <Users className="w-4 h-4" />
                     {role.assignedUsers} users
                   </div>
                   <div className="flex items-center gap-1 text-gray-500">
                     <Shield className="w-4 h-4" />
-                     {typeof role.permissionCount === 'number' ? role.permissionCount : (role.permissions.includes('*') ? 'All' : role.permissions.length)} permissions
+                    {typeof role.permissionCount === 'number' ? role.permissionCount : (role.permissions.includes('*') ? 'All' : role.permissions.length)} permissions
                   </div>
                 </div>
 
-                 <div className="flex gap-2">
-                   {rolePerms.canEditRole && (
-                     <Button
-                       variant="outline"
-                       size="sm"
-                       onClick={() => handleEditRole(role)}
-                       className="flex-1"
-                     >
-                       <Edit className="w-4 h-4 mr-1" />
-                       Edit
-                     </Button>
-                   )}
-                   {rolePerms.canDeleteRole && !role.isSystem && (
-                     <Button
-                       variant="outline"
-                       size="sm"
-                       onClick={() => handleDeleteClick(role.id)}
-                       className="text-red-500 hover:text-red-600"
-                     >
-                       <Trash2 className="w-4 h-4" />
-                     </Button>
-                   )}
-                 </div>
+                <div className="flex gap-2">
+                  {rolePerms.canEditRole && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => handleEditRole(role)}
+                      className="flex-1"
+                    >
+                      <Edit className="w-4 h-4 mr-1" />
+                      Edit
+                    </Button>
+                  )}
+                  {rolePerms.canDeleteRole && !role.isSystem && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => handleDeleteClick(role.id)}
+                      className="text-red-500 hover:text-red-600"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </Button>
+                  )}
+                </div>
               </CardContent>
             </Card>
           </motion.div>
@@ -485,22 +477,22 @@ export default function RoleManagement({ sub_modules }: RoleManagementProps) {
       )}
 
       {/* Floating Action Button */}
-  {rolePerms.canAddRole && (
-  <motion.div
-        className="fixed bottom-6 right-6 z-50"
-        initial={{ scale: 0 }}
-        animate={{ scale: 1 }}
-        transition={{ delay: 0.3, type: "spring", stiffness: 260, damping: 20 }}
-      >
-        <Button
-          onClick={handleAddRole}
-          size="lg"
-          className="w-14 h-14 rounded-full bg-gradient-to-r from-classhive-purple to-classhive-blue hover:from-classhive-purple/90 hover:to-classhive-blue/90 text-white shadow-lg hover:shadow-xl transition-all duration-300 hover:scale-110"
+      {rolePerms.canAddRole && (
+        <motion.div
+          className="fixed bottom-6 right-6 z-50"
+          initial={{ scale: 0 }}
+          animate={{ scale: 1 }}
+          transition={{ delay: 0.3, type: "spring", stiffness: 260, damping: 20 }}
         >
-          <Plus className="w-6 h-6" />
-        </Button>
-  </motion.div>
-  )}
+          <Button
+            onClick={handleAddRole}
+            size="lg"
+            className="w-14 h-14 rounded-full bg-gradient-to-r from-classhive-purple to-classhive-blue hover:from-classhive-purple/90 hover:to-classhive-blue/90 text-white shadow-lg hover:shadow-xl transition-all duration-300 hover:scale-110"
+          >
+            <Plus className="w-6 h-6" />
+          </Button>
+        </motion.div>
+      )}
 
       {/* Role Form Dialog */}
       <RoleDialog
@@ -516,7 +508,7 @@ export default function RoleManagement({ sub_modules }: RoleManagementProps) {
         isModuleChecked={isModuleChecked}
         isModulePartiallyChecked={isModulePartiallyChecked}
         loadingPermissions={permissionsLoading}
-  savingRole={savingRole}
+        savingRole={savingRole}
         onSave={handleSaveRole}
       />
 
@@ -534,7 +526,7 @@ export default function RoleManagement({ sub_modules }: RoleManagementProps) {
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction 
+            <AlertDialogAction
               onClick={handleDeleteConfirm}
               className="bg-red-500 hover:bg-red-600 text-white"
             >
@@ -605,8 +597,8 @@ function RoleDialog({
       toast.error("Role name is required");
       return;
     }
-  // Skip permission validation if no permission modules loaded
-  if (permissionModules.length > 0 && selectedSubmoduleIds.length === 0) {
+    // Skip permission validation if no permission modules loaded
+    if (permissionModules.length > 0 && selectedSubmoduleIds.length === 0) {
       toast.error("Please select at least one permission");
       return;
     }
