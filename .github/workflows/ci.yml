@@ -1,0 +1,54 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main, dev]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "22", cache: npm }
+      - run: npm ci --no-fund
+      - name: Strict type check of the API client
+        run: >-
+          npx tsc --noEmit --strict --target es2020 --moduleResolution bundler
+          --module esnext --lib es2020,dom src/lib/api/*.ts
+      - name: Build
+        run: npx vite build
+      - name: Build the emulated click-through
+        # Running it needs a backend with test data, see e2e/README.md.
+        run: npx vite build --ssr e2e/emulated/entry.tsx --outDir e2e/emulated/out
+
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "22" }
+      - name: Known vulnerabilities in the packages the app ships
+        run: npm audit --omit=dev --audit-level=high
+
+  image:
+    runs-on: ubuntu-latest
+    needs: [build]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the web image
+        run: docker build -t skoolhaus-web:ci .
+      - name: The image serves the app and its health check
+        run: |
+          docker run -d --name web -p 8080:80 -e API_UPSTREAM=127.0.0.1:9 skoolhaus-web:ci
+          for i in $(seq 1 20); do curl -fsS http://localhost:8080/healthz && break; sleep 1; done
+          curl -fsS http://localhost:8080/ | grep -q '<div id="root">'
+          curl -fsS http://localhost:8080/students | grep -q '<div id="root">'
