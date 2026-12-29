@@ -2,6 +2,7 @@ import { useState, useRef, useEffect, useCallback } from "react";
 import { listStudents, studentGuardians, importStudents, IMPORT_SAMPLE } from "../lib/api/people";
 import { listYears, listClasses, activeYear, text } from "../lib/api/academic";
 import { errorMessage } from "../lib/api/client";
+import { listInvoices } from "../lib/api/fees";
 import { motion, AnimatePresence } from "motion/react";
 import { 
   Users, 
@@ -116,6 +117,18 @@ export default function StudentManagement({ onBack }: StudentManagementProps) {
           fees: { total: 0, paid: 0, pending: 0 },
         };
       });
+      // Fee totals per student, when the fees module is on
+      const invoices = await listInvoices().catch(() => []);
+      const fee = new Map<string, { total: number; paid: number; pending: number }>();
+      for (const inv of invoices) {
+        if (inv.status === 'cancelled') continue;
+        const f = fee.get(inv.student_id) || { total: 0, paid: 0, pending: 0 };
+        f.total += (inv.gross - inv.concession + inv.late_fee) / 100;
+        f.paid += inv.paid / 100;
+        f.pending += inv.due / 100;
+        fee.set(inv.student_id, f);
+      }
+      for (const m of mapped) m.fees = fee.get(m.id) || m.fees;
       setStudents(mapped);
       setClassNames(Array.from(new Set(mapped.map((m) => m.class).filter(Boolean))));
       setSectionNames(Array.from(new Set(mapped.map((m) => m.section).filter(Boolean))).sort());
@@ -979,16 +992,16 @@ export default function StudentManagement({ onBack }: StudentManagementProps) {
                 <CardContent className="grid grid-cols-1 md:grid-cols-3 gap-6 p-6">
                   <div className="text-center">
                     <p className="text-sm font-medium text-gray-500">Total Fees</p>
-                    <p className="text-2xl font-semibold text-gray-900 mt-2">${selectedStudent.fees.total.toLocaleString()}</p>
+                    <p className="text-2xl font-semibold text-gray-900 mt-2">₹{selectedStudent.fees.total.toLocaleString("en-IN")}</p>
                   </div>
                   <div className="text-center">
                     <p className="text-sm font-medium text-gray-500">Paid</p>
-                    <p className="text-2xl font-semibold text-emerald-600 mt-2">${selectedStudent.fees.paid.toLocaleString()}</p>
-                    <Progress value={(selectedStudent.fees.paid / selectedStudent.fees.total) * 100} className="mt-2 h-2" />
+                    <p className="text-2xl font-semibold text-emerald-600 mt-2">₹{selectedStudent.fees.paid.toLocaleString("en-IN")}</p>
+                    <Progress value={selectedStudent.fees.total ? (selectedStudent.fees.paid / selectedStudent.fees.total) * 100 : 0} className="mt-2 h-2" />
                   </div>
                   <div className="text-center">
                     <p className="text-sm font-medium text-gray-500">Pending</p>
-                    <p className="text-2xl font-semibold text-amber-600 mt-2">${selectedStudent.fees.pending.toLocaleString()}</p>
+                    <p className="text-2xl font-semibold text-amber-600 mt-2">₹{selectedStudent.fees.pending.toLocaleString("en-IN")}</p>
                     {selectedStudent.fees.pending > 0 && (
                       <p className="text-xs text-amber-600 mt-1">Payment Due</p>
                     )}

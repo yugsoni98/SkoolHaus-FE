@@ -12,6 +12,9 @@ import StudentManagement from "./StudentManagement";
 import StaffManagement from "./StaffManagement";
 import GuardianManagement from "./GuardianManagement";
 import AdmissionsManagement from "./AdmissionsManagement";
+import FeeManagement from "./FeeManagement";
+import FeeReports from "./FeeReports";
+import { monthlyTrend, report, lakhs } from "../lib/api/fees";
 import LoadingScreen from "./LoadingScreen";
 import { User } from "../App";
 import { 
@@ -342,6 +345,41 @@ export default function UnifiedDashboard({ currentUser, onLogout, permissions, d
   const [activeModule, setActiveModule] = useState<string>(typeof window !== "undefined" && dashboardActiveModule ? dashboardActiveModule : "dashboard");
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [isMobile, setIsMobile] = useState(false);
+  // Real fee figures when the fees module is on and this person can read fee reports
+  const [feeTrend, setFeeTrend] = useState(feeCollectionData);
+  const [feeMetric, setFeeMetric] = useState<{ value: string; change: string } | null>(null);
+  const canSeeFees = sidebarPermissions.includes("reports");
+
+  useEffect(() => {
+    if (!canSeeFees) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const now = new Date();
+        const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+        const [trend, month] = await Promise.all([
+          monthlyTrend(6),
+          report("collection", { start: iso(new Date(now.getFullYear(), now.getMonth(), 1)), end: iso(now) }),
+        ]);
+        if (cancelled) return;
+        const net = month.header.findIndex((h) => h.toLowerCase() === "net");
+        const total = month.rows.find((r) => /^total/i.test(r[0] || ""));
+        const paise = total && net >= 0 ? Math.round(parseFloat(total[net] || "0") * 100) : 0;
+        const last = trend[trend.length - 2]?.collection || 0;
+        const thisMonth = paise / 100 / 100000;
+        const change = last > 0 ? `${thisMonth >= last ? "+" : ""}${(((thisMonth - last) / last) * 100).toFixed(1)}% on last month` : "Collected this month";
+        setFeeTrend(trend);
+        setFeeMetric({ value: lakhs(paise), change });
+      } catch {
+        // Keep the sample figures if fees can't be read
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [canSeeFees]);
+
+  const metrics = allMetrics.map((m) =>
+    m.title === "Fee Collection" && feeMetric ? { ...m, value: feeMetric.value, change: feeMetric.change } : m
+  );
   
   // Sync active module when prop changes (e.g., URL updates)
   useEffect(() => {
@@ -496,7 +534,7 @@ export default function UnifiedDashboard({ currentUser, onLogout, permissions, d
           transition={{ duration: 0.6, delay: 0.2 }}
           className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-6 gap-6"
         >
-          {allMetrics.map((metric, index) => (
+          {metrics.map((metric, index) => (
             <motion.div
               key={`${metric.title}-${metric.role}`}
               initial={{ opacity: 0, y: 20 }}
@@ -555,7 +593,7 @@ export default function UnifiedDashboard({ currentUser, onLogout, permissions, d
               </CardHeader>
               <CardContent>
                 <ResponsiveContainer width="100%" height={300}>
-                  <BarChart data={feeCollectionData}>
+                  <BarChart data={feeTrend}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
                     <XAxis dataKey="month" stroke="#64748b" fontSize={12} />
                     <YAxis stroke="#64748b" fontSize={12} />
@@ -578,7 +616,7 @@ export default function UnifiedDashboard({ currentUser, onLogout, permissions, d
                       dataKey="target" 
                       fill="#e5e7eb"
                       radius={[4, 4, 0, 0]}
-                      name="Target (₹L)"
+                      name={feeMetric ? "Due (₹L)" : "Target (₹L)"}
                     />
                   </BarChart>
                 </ResponsiveContainer>
@@ -981,6 +1019,10 @@ export default function UnifiedDashboard({ currentUser, onLogout, permissions, d
             <GuardianManagement sub_modules={getModulePermissions("guardians")} />
           ) : activeModule === "admissions" ? (
             <AdmissionsManagement sub_modules={getModulePermissions("admissions")} />
+          ) : activeModule === "finance" ? (
+            <FeeManagement sub_modules={getModulePermissions("finance")} />
+          ) : activeModule === "reports" ? (
+            <FeeReports />
           ) : (
             // Placeholder for other modules
             <div className="p-6 lg:p-8">
