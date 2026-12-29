@@ -1,0 +1,191 @@
+/**
+ * Emulated click-through: runs the built app in jsdom against a running backend, signs in
+ * and opens every screen in the sidebar (and every tab on it), and reports page errors,
+ * 5xx API calls, "Failed to load" messages and screens that throw.
+ *
+ * Not a real browser: layout, CSS and real input behaviour are not checked.
+ *
+ *   E2E_API=http://localhost:8000 npx vite build --ssr e2e/emulated/entry.tsx --outDir e2e/emulated/out
+ *   E2E_WHO=owner E2E_LOGIN=... E2E_PASSWORD=... E2E_TOTP=... node e2e/emulated/run.mjs
+ *   E2E_WHO=parent E2E_TOKEN=<access token> node e2e/emulated/run.mjs   (skips the sign-in form)
+ */
+import { JSDOM } from "jsdom";
+import { createHmac } from "node:crypto";
+
+const nativeFetch = globalThis.fetch.bind(globalThis);
+const API = process.env.E2E_API || "http://localhost:8000";
+const WHO = process.env.E2E_WHO || "owner";
+const BROKEN = /Failed to load|Something went wrong|Couldn't load|Failed to fetch/i;
+const problems = [];
+const seen = new Set();
+const note = (where, what) => {
+  const key = `${where}|${what}`;
+  if (!seen.has(key)) { seen.add(key); problems.push(`${where}: ${what}`); }
+};
+let where = "start";
+
+const dom = new JSDOM('<!doctype html><html><head></head><body><div id="root"></div></body></html>', {
+  url: "http://localhost:3000/",
+  pretendToBeVisual: true,
+});
+const { window } = dom;
+
+// What a browser has and jsdom doesn't
+window.matchMedia = (q) => ({ matches: false, media: q, onchange: null, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {}, dispatchEvent: () => false });
+class RO { observe() {} unobserve() {} disconnect() {} }
+window.ResizeObserver = RO;
+window.IntersectionObserver = class { observe() {} unobserve() {} disconnect() {} takeRecords() { return []; } };
+window.HTMLElement.prototype.scrollIntoView = function () {};
+window.HTMLElement.prototype.hasPointerCapture = () => false;
+window.HTMLElement.prototype.releasePointerCapture = () => {};
+window.scrollTo = () => {};
+window.URL.createObjectURL = () => "blob:emulated";
+window.URL.revokeObjectURL = () => {};
+
+// Calls go to the backend; a refresh with E2E_TOKEN set answers with that token
+window.fetch = async (input, init = {}) => {
+  let url = typeof input === "string" ? input : input.url;
+  if (url.startsWith("/")) url = new URL(url, "http://localhost:3000").href;
+  if (process.env.E2E_TOKEN && url.endsWith("/auth/refresh")) {
+    return new Response(JSON.stringify({ status: "signed_in", access_token: process.env.E2E_TOKEN, expires_in: 900 }), { status: 200, headers: { "Content-Type": "application/json" } });
+  }
+  if (url.startsWith("http://localhost:3000/brand/") || url.startsWith("blob:")) return new Response("", { status: 200 });
+  const res = await nativeFetch(url, { method: init.method, headers: init.headers, body: init.body, signal: init.signal });
+  if (res.status >= 500) note(where, `API ${res.status} ${init.method || "GET"} ${new URL(url).pathname}`);
+  else if (res.status >= 400 && process.env.E2E_SHOW_4XX) note(where, `API ${res.status} ${init.method || "GET"} ${new URL(url).pathname}`);
+  return res;
+};
+window.Response = Response;
+window.Headers = Headers;
+window.Request = Request;
+
+for (const k of ["window", "document", "navigator", "localStorage", "sessionStorage", "location", "history", "HTMLElement", "HTMLInputElement", "Node", "Element", "Event", "CustomEvent", "KeyboardEvent", "MouseEvent", "PointerEvent", "FocusEvent", "getComputedStyle", "requestAnimationFrame", "cancelAnimationFrame", "matchMedia", "ResizeObserver", "IntersectionObserver", "MutationObserver", "DocumentFragment", "SVGElement", "FileReader", "Blob", "File", "FormData", "DOMParser", "fetch"]) {
+  if (window[k] !== undefined) Object.defineProperty(globalThis, k, { value: window[k], configurable: true, writable: true });
+}
+globalThis.PointerEvent ||= window.MouseEvent;
+window.PointerEvent ||= window.MouseEvent;
+globalThis.IS_REACT_ACT_ENVIRONMENT = false;
+
+const origError = console.error;
+console.error = (...a) => {
+  const msg = a.map(String).join(" ");
+  if (/Warning: |not wrapped in act|useLayoutEffect/.test(msg)) return;
+  note(where, `console.error ${msg.slice(0, 220)}`);
+};
+window.addEventListener("error", (e) => note(where, `page error ${e.message}`));
+process.on("unhandledRejection", (e) => note(where, `unhandled ${e?.message || e}`));
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const doc = window.document;
+const text = (el) => (el.textContent || "").replace(/\s+/g, " ").trim();
+
+async function until(fn, ms = 15000, what = "something") {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    const v = fn();
+    if (v) return v;
+    await sleep(100);
+  }
+  throw new Error(`timed out waiting for ${what}`);
+}
+
+function type(el, value) {
+  const proto = el instanceof window.HTMLTextAreaElement ? window.HTMLTextAreaElement.prototype : window.HTMLInputElement.prototype;
+  Object.getOwnPropertyDescriptor(proto, "value").set.call(el, value);
+  el.dispatchEvent(new window.Event("input", { bubbles: true }));
+}
+
+function press(el) {
+  for (const t of ["pointerdown", "mousedown", "pointerup", "mouseup"]) el.dispatchEvent(new window.MouseEvent(t, { bubbles: true, cancelable: true, button: 0 }));
+  el.click();
+}
+
+/** Waits until no calls have been in flight for a moment. */
+let inflight = 0;
+const wrapped = window.fetch;
+window.fetch = globalThis.fetch = async (...a) => { inflight++; try { return await wrapped(...a); } finally { inflight--; } };
+async function settle() {
+  let quiet = 0;
+  for (let i = 0; i < 200 && quiet < 6; i++) { await sleep(100); quiet = inflight ? 0 : quiet + 1; }
+}
+
+function totp(secret) {
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+  let bits = "";
+  for (const c of secret.toUpperCase()) bits += alphabet.indexOf(c).toString(2).padStart(5, "0");
+  const key = Buffer.from(bits.match(/.{8}/g).map((b) => parseInt(b, 2)));
+  const ctr = Buffer.alloc(8);
+  ctr.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000)));
+  const h = createHmac("sha1", key).update(ctr).digest();
+  const o = h[h.length - 1] & 15;
+  return String((((h[o] & 127) << 24) | (h[o + 1] << 16) | (h[o + 2] << 8) | h[o + 3]) % 1e6).padStart(6, "0");
+}
+
+const shown = new WeakSet();
+function checkScreen(label) {
+  const main = doc.querySelector("main");
+  if (!main) { note(label, "the screen went blank (no main area)"); return; }
+  const t = text(main);
+  if (!t) note(label, "the main area is empty");
+  const bad = t.match(BROKEN);
+  if (bad) note(label, `shows "${t.slice(Math.max(0, bad.index - 40), bad.index + 60)}"`);
+  if (/ClassHive/i.test(text(doc.body))) note(label, "still shows the old name ClassHive");
+  if (/under development/i.test(t)) note(label, "still a placeholder screen");
+  for (const toast of doc.querySelectorAll("[data-sonner-toast][data-type='error']")) {
+    if (shown.has(toast)) continue;
+    shown.add(toast);
+    note(label, `error toast "${text(toast)}"`);
+  }
+}
+
+const { mount } = await import("./out/entry.mjs");
+mount();
+await settle();
+
+if (!process.env.E2E_TOKEN) {
+  where = "sign-in";
+  const user = await until(() => doc.querySelector("#username"), 15000, "the sign-in form");
+  if (!/Powered by SkoolHaus/.test(doc.body.innerHTML)) note("sign-in", "no Powered by SkoolHaus mark");
+  type(user, process.env.E2E_LOGIN);
+  type(doc.querySelector("#password"), process.env.E2E_PASSWORD);
+  press([...doc.querySelectorAll("button[type=submit]")][0]);
+  const step = await until(() => doc.querySelector("#code") || doc.querySelector("header"), 20000, "the code step or the app");
+  if (step.id === "code") {
+    type(step, totp(process.env.E2E_TOTP || ""));
+    press([...doc.querySelectorAll("button[type=submit]")][0]);
+  }
+}
+await until(() => doc.querySelector("aside nav"), 30000, "the app after sign-in");
+await settle();
+where = "dashboard";
+checkScreen("Dashboard");
+const schoolName = text(doc.querySelector("header") || doc.body).slice(0, 80);
+console.log(`[${WHO}] signed in; header reads "${schoolName}"`);
+
+const labels = [...doc.querySelectorAll("aside nav button")].map(text).filter(Boolean);
+console.log(`[${WHO}] ${labels.length} screens: ${labels.join(", ")}`);
+let opened = 0;
+for (const label of labels) {
+  where = label;
+  const btn = [...doc.querySelectorAll("aside nav button")].find((b) => text(b) === label);
+  if (!btn) { note(label, "sidebar button vanished"); continue; }
+  press(btn);
+  await settle();
+  checkScreen(label);
+  opened++;
+  // Every tab on the screen
+  const tabs = [...doc.querySelectorAll("main [role=tab]")].map(text);
+  for (const tab of tabs.slice(1)) {
+    where = `${label} > ${tab}`;
+    const t = [...doc.querySelectorAll("main [role=tab]")].find((x) => text(x) === tab);
+    if (!t) continue;
+    press(t);
+    await settle();
+    checkScreen(where);
+    opened++;
+  }
+}
+console.log(`[${WHO}] opened ${opened} screens and tabs`);
+console.log(problems.length ? `[${WHO}] ${problems.length} problems:\n  - ${problems.join("\n  - ")}` : `[${WHO}] no problems found`);
+console.error = origError;
+process.exit(problems.length ? 1 : 0);

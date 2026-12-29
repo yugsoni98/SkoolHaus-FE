@@ -77,6 +77,20 @@ export interface LegacyUser {
 
 const can = (p: MyPermissions, code: string) => Object.prototype.hasOwnProperty.call(p.codes, code);
 
+/** The code reaches a whole school or the organisation, not only the sections someone teaches. */
+const wide = (p: MyPermissions, code: string) => {
+  const sc = p.codes[code] as { organisation?: boolean; schools?: unknown[] } | undefined;
+  return !!sc && (!!sc.organisation || (Array.isArray(sc.schools) && sc.schools.length > 0));
+};
+
+let current: Session | null = null;
+
+/** Whether the person signed in holds a permission code (schoolWide: for the whole school). */
+export function canDo(code: string, schoolWide = false): boolean {
+  if (!current) return false;
+  return schoolWide ? wide(current.permissions, code) : can(current.permissions, code);
+}
+
 /**
  * Old module name, the new read and manage codes, the switchable module it needs, and the
  * old sub-module ids and nouns for add, view, edit and delete. The screens check these ids
@@ -87,6 +101,8 @@ const MODULES: Array<{
   read: string;
   manage: string | null;
   needs?: string;
+  /** Lists a whole school's records, so section-scoped teachers don't get it. */
+  school?: boolean;
   ids?: [number, number, number, number];
   noun?: string;
 }> = [
@@ -101,11 +117,11 @@ const MODULES: Array<{
   { name: "guardians", read: "people.guardian.read", manage: "people.guardian.manage", noun: "Guardian" },
   { name: "admissions", read: "admissions.application.read", manage: "admissions.application.manage", noun: "Application" },
   { name: "exams", read: "exams.read", manage: "exams.plan.manage", needs: "exams", noun: "Exam" },
-  { name: "finance", read: "fees.invoice.read", manage: "fees.structure.manage", needs: "fees", noun: "Fee" },
-  { name: "reports", read: "fees.report.read", manage: null, needs: "fees", noun: "Report" },
+  { name: "finance", school: true, read: "fees.invoice.read", manage: "fees.structure.manage", needs: "fees", noun: "Fee" },
+  { name: "reports", school: true, read: "fees.report.read", manage: null, needs: "fees", noun: "Report" },
   { name: "timetable", read: "timetable.read", manage: "timetable.manage", needs: "timetable", noun: "Timetable" },
   { name: "attendance", read: "attendance.read", manage: "attendance.mark", needs: "attendance", noun: "Attendance" },
-  { name: "messages", read: "comms.notice.read", manage: "comms.notice.publish", needs: "comms", noun: "Notice" },
+  { name: "messages", school: true, read: "comms.notice.read", manage: "comms.notice.publish", needs: "comms", noun: "Notice" },
   { name: "settings", read: "platform.setting.read", manage: "platform.setting.manage", noun: "Setting" },
 ];
 
@@ -115,6 +131,7 @@ export function legacyPermissions(p: MyPermissions, modulesOn: string[] = []): L
     if (m.needs && !modulesOn.includes(m.needs)) continue;
     const manage = !!m.manage && can(p, m.manage);
     if (!can(p, m.read) && !manage) continue;
+    if (m.school && !wide(p, m.read) && !(m.manage && wide(p, m.manage))) continue;
     const [add, view, edit, del] = m.ids || [0, 0, 0, 0];
     const noun = m.noun || m.name;
     const subs = [{ id: view, name: `View ${noun}` }];
@@ -187,6 +204,7 @@ export async function loadSession(): Promise<Session> {
 }
 
 export function toLegacyUser(s: Session): LegacyUser {
+  current = s;
   const name = [s.me.first_name, s.me.last_name].filter(Boolean).join(" ");
   const role = legacyRole(s.me, s.permissions);
   const needsYear = !!s.school && !s.activeYear && can(s.permissions, "academic.year.manage");
