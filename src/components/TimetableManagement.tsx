@@ -19,6 +19,7 @@ import {
 } from "../lib/api/timetable";
 import { activeYear, listClasses, listSubjects, getPlan, putPlan, lineIn, text, type SchoolClass, type Year, type Subject, type Plan } from "../lib/api/academic";
 import { listStaff, type StaffMember } from "../lib/api/people";
+import { canDo } from "../lib/api/session";
 import { isoDay } from "../lib/api/attendance";
 import { RoomsPanel } from "./TimetableRooms";
 import { printTable } from "../lib/print";
@@ -105,13 +106,13 @@ export default function TimetableManagement({ sub_modules = [] }: TimetableManag
       const y = await activeYear();
       setYear(y);
       if (!y) return;
-      const [cl, sb, st, bl, tts] = await Promise.all([listClasses(y.id), listSubjects(), listStaff().catch(() => []), listBells(y.id), listTimetables(y.id)]);
+      const [cl, sb, st, bl, tts] = await Promise.all([listClasses(y.id), listSubjects(), (canManage || canDo("people.staff.read") ? listStaff().catch(() => []) : Promise.resolve([])), listBells(y.id), listTimetables(y.id)]);
       setClasses(cl);
       setSubjects(sb);
       setStaff(st as StaffMember[]);
       setBells(bl);
       setTimetables(tts);
-      listRooms().then(setRooms).catch(() => setRooms([]));
+      if (canManage) listRooms().then(setRooms).catch(() => setRooms([]));
       setTtId((prev) => prev || tts.find((t) => t.status === "published")?.id || tts[0]?.id || "");
       const first: any = cl[0];
       if (first) {
@@ -274,8 +275,8 @@ export default function TimetableManagement({ sub_modules = [] }: TimetableManag
     const rows = grid.periods.map((p) => p.break
       ? [p.break, `${p.start}–${p.end}`, ...grid.days.map(() => "")]
       : [`Period ${p.n}`, `${p.start}–${p.end}`, ...grid.days.map((d) => grid.slots.filter((x) => x.day === d && x.period === p.n).map((x) => {
-          const other = view === "section" ? staffName(x.teacher_id) : x.section;
-          const room = roomCode(x.room_id);
+          const other = view === "section" ? x.teacher || staffName(x.teacher_id) : x.section;
+          const room = x.room || roomCode(x.room_id);
           return [subjectName(x.subject_id) || x.subject, other, room].filter(Boolean).join(" · ");
         }).join(" / "))]);
     printTable(`Timetable: ${who}`, `${tt?.name || ""}${year ? `, ${year.name}` : ""}`, header, rows, true, 2);
@@ -375,7 +376,7 @@ export default function TimetableManagement({ sub_modules = [] }: TimetableManag
                     <SelectTrigger className="h-11 lg:w-40 border-gray-200 focus:border-primary"><SelectValue /></SelectTrigger>
                     <SelectContent>
                       <SelectItem value="section">By class</SelectItem>
-                      <SelectItem value="teacher">By teacher</SelectItem>
+                      {staff.length > 0 && <SelectItem value="teacher">By teacher</SelectItem>}
                     </SelectContent>
                   </Select>
                   {view === "section" ? (
@@ -459,7 +460,7 @@ export default function TimetableManagement({ sub_modules = [] }: TimetableManag
                                   {here.map((s) => (
                                     <div key={s.id}>
                                       <div className="text-sm font-semibold flex items-center gap-1">{subjectName(s.subject_id) || s.subject}{s.locked && <Lock className="w-3 h-3 opacity-60" />}</div>
-                                      <div className="text-xs opacity-80">{view === "section" ? staffName(s.teacher_id) || "No teacher" : s.section}{roomCode(s.room_id) ? ` · ${roomCode(s.room_id)}` : ""}</div>
+                                      <div className="text-xs opacity-80">{view === "section" ? s.teacher || staffName(s.teacher_id) || "No teacher" : s.section}{(s.room || roomCode(s.room_id)) ? ` · ${s.room || roomCode(s.room_id)}` : ""}</div>
                                     </div>
                                   ))}
                                   {!first && <div className="text-xs">{view === "section" && canManage ? "+ Add" : "Free"}</div>}
