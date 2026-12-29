@@ -13,3 +13,21 @@
 
 This frontend talks to the EduCore backend's `/api/v1`. See [docs/api-map.md](docs/api-map.md)
 for how sign-in works now and which screens still use the old endpoints.
+
+## Docker
+
+```bash
+docker build -t skoolhaus-web .
+docker run -p 8080:80 -e API_UPSTREAM=<api host>:8000 skoolhaus-web
+```
+
+nginx serves the built app and passes `/api` to `API_UPSTREAM`, so the app and the API
+share one address. To run the whole system, use `docker-compose.full.yml` in the EduCore
+repo.
+
+## Checks on GitHub
+
+`.github/workflows/ci.yml` runs on every pull request and on pushes to `main` and `dev`:
+a strict type check of the API client, the production build, the build of the emulated
+click-through, `npm audit` for the shipped packages, and the Docker image with a health
+check.

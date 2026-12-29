@@ -1,0 +1,10 @@
+.git
+.github
+node_modules
+build
+e2e-report
+e2e/emulated/out
+test-results
+.env
+.env.*
+!.env.example
