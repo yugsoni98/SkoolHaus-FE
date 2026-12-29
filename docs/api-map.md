@@ -38,6 +38,8 @@ same look. Rows marked F1 are done.
 | (sample figures) | UnifiedDashboard attendance card, today's chart and weekly chart; StudentManagement attendance figure | `/attendance/reports/daily` (new in backend B10), `/attendance/students/{id}/summary` | F3. Real figures when the attendance module is on. |
 | (none: new) | MessagesManagement (sidebar "Messages") | `/comms/notices` (+ `/publish`, `/receipts`), `/comms/templates` (GET, PUT, `/preview`), `/comms/messages`, `/comms/usage` | Added in F4. Notices to the whole school, chosen classes or sections, or staff, with read and acknowledged counts; alert templates; the delivery log. No SMS or WhatsApp account is connected, so those messages show as not sent. |
 | (sample notifications) | ModernHeader bell, NoticeInbox (sidebar "Notices") | `/me/notices`, `/me/notices/{id}/read`, `/me/notices/{id}/acknowledge` | F4. Everyone's own notices. Parents and students sign in without a school header and see only the dashboard and Notices until F7. |
+| (none: the Timetable item was a placeholder) | TimetableManagement (sidebar "Timetable") | `/timetable/bell-schedules`, `/timetable/timetables` (list is new in backend B11), `/timetable/timetables/{id}` (grid by section or teacher), `/slots` (PUT, DELETE), `/generate`, `/publish`, `/academic/classes/{id}/plan` (periods a week), `/academic/teaching-assignments`, `/timetable/substitutions` (+ `/suggest`) | Added in F5. Timetable, Teaching Load, Substitutions and Bell Schedule tabs. A period set by hand is locked so generating again keeps it. |
+| (sample periods) | UnifiedDashboard "Today's Timetable" | `/me/timetable` | F5. A teacher's own periods today, with substitutions they cover. |
 
 ## How a call is made now
 

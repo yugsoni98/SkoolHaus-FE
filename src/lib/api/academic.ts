@@ -213,7 +213,7 @@ export function structure(yearId: string): Promise<{ classes: Array<SchoolClass 
   return api.get(`/academic/structure`, { year_id: yearId });
 }
 
-function lineIn(l: PlanLine): PlanLine {
+export function lineIn(l: PlanLine): PlanLine {
   return {
     subject_id: l.subject_id,
     requirement: l.requirement,

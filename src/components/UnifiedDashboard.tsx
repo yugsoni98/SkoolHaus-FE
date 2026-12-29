@@ -17,6 +17,8 @@ import FeeReports from "./FeeReports";
 import AttendanceManagement from "./AttendanceManagement";
 import MessagesManagement from "./MessagesManagement";
 import NoticeInbox from "./NoticeInbox";
+import TimetableManagement from "./TimetableManagement";
+import { myTimetable } from "../lib/api/timetable";
 import { daily, isoDay } from "../lib/api/attendance";
 import { activeYear } from "../lib/api/academic";
 import { monthlyTrend, report, lakhs } from "../lib/api/fees";
@@ -428,6 +430,43 @@ export default function UnifiedDashboard({ currentUser, onLogout, permissions, d
     return () => { cancelled = true; };
   }, [canSeeAttendance]);
 
+  // Today's periods for a teacher, from the published timetable
+  const [todaySlots, setTodaySlots] = useState(todaysTimetable);
+  const canSeeTimetable = sidebarPermissions.includes("timetable");
+
+  useEffect(() => {
+    if (!canSeeTimetable) return;
+    let cancelled = false;
+    myTimetable()
+      .then((r) => {
+        if (cancelled || !r.teaching) return;
+        const t = r.teaching;
+        const day = (new Date(r.date).getDay() + 6) % 7;
+        const now = new Date();
+        const hm = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+        const rows = [...t.slots, ...(t.covering || [])]
+          .filter((s) => s.day === day)
+          .sort((a, b) => a.period - b.period)
+          .map((s, i) => {
+            const p = t.periods.find((x) => x.n === s.period);
+            const status = !p ? "upcoming" : hm >= p.end ? "completed" : hm >= p.start ? "current" : "upcoming";
+            return {
+              id: i + 1,
+              time: p ? `${p.start} - ${p.end}` : `Period ${s.period}`,
+              subject: s.subject,
+              class: s.section,
+              room: `Period ${s.period}`,
+              status,
+              teacher: currentUser?.name || "",
+            };
+          });
+        setTodaySlots(rows);
+      })
+      .catch(() => undefined);
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canSeeTimetable]);
+
   const metrics = allMetrics.map((m) =>
     m.title === "Fee Collection" && feeMetric ? { ...m, value: feeMetric.value, change: feeMetric.change }
       : m.title === "Attendance Rate" && m.role === "admin" && attendanceMetric ? { ...m, value: attendanceMetric.value, change: attendanceMetric.change }
@@ -733,7 +772,10 @@ export default function UnifiedDashboard({ currentUser, onLogout, permissions, d
                 </CardTitle>
               </CardHeader>
               <CardContent className="space-y-3">
-                {todaysTimetable.map((slot, index) => (
+                {todaySlots.length === 0 && (
+                  <p className="text-sm text-gray-500 text-center py-6">No periods for you today</p>
+                )}
+                {todaySlots.map((slot, index) => (
                   <motion.div
                     key={slot.id}
                     initial={{ opacity: 0, x: 20 }}
@@ -1084,6 +1126,8 @@ export default function UnifiedDashboard({ currentUser, onLogout, permissions, d
             <MessagesManagement sub_modules={getModulePermissions("messages")} />
           ) : activeModule === "inbox" ? (
             <NoticeInbox />
+          ) : activeModule === "timetable" ? (
+            <TimetableManagement sub_modules={getModulePermissions("timetable")} />
           ) : (
             // Placeholder for other modules
             <div className="p-6 lg:p-8">
