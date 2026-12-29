@@ -19,6 +19,8 @@ import MessagesManagement from "./MessagesManagement";
 import NoticeInbox from "./NoticeInbox";
 import TimetableManagement from "./TimetableManagement";
 import { myTimetable } from "../lib/api/timetable";
+import ExamManagement from "./ExamManagement";
+import { listPlans, results as examResults } from "../lib/api/exams";
 import { daily, isoDay } from "../lib/api/attendance";
 import { activeYear } from "../lib/api/academic";
 import { monthlyTrend, report, lakhs } from "../lib/api/fees";
@@ -466,6 +468,40 @@ export default function UnifiedDashboard({ currentUser, onLogout, permissions, d
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [canSeeTimetable]);
+
+  // Average result by subject, from the latest exam plan with results
+  const [subjectScores, setSubjectScores] = useState(subjectPerformance);
+  const canSeeExams = sidebarPermissions.includes("exams");
+
+  useEffect(() => {
+    if (!canSeeExams) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const year = await activeYear();
+        if (!year) return;
+        const plans = await listPlans(year.id);
+        for (const p of plans) {
+          const rows = await examResults(p.id);
+          const sum = new Map<string, { total: number; n: number }>();
+          for (const r of rows) for (const s of r.subjects) {
+            if (s.percent === null) continue;
+            const v = sum.get(s.subject) || { total: 0, n: 0 };
+            v.total += Number(s.percent);
+            v.n += 1;
+            sum.set(s.subject, v);
+          }
+          if (sum.size) {
+            if (!cancelled) setSubjectScores(Array.from(sum.entries()).map(([subject, v]) => ({ subject, grade: Math.round(v.total / v.n) })));
+            return;
+          }
+        }
+      } catch {
+        // Keep the sample chart if results can't be read
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [canSeeExams]);
 
   const metrics = allMetrics.map((m) =>
     m.title === "Fee Collection" && feeMetric ? { ...m, value: feeMetric.value, change: feeMetric.change }
@@ -934,7 +970,7 @@ export default function UnifiedDashboard({ currentUser, onLogout, permissions, d
               </CardHeader>
               <CardContent>
                 <ResponsiveContainer width="100%" height={250}>
-                  <BarChart data={subjectPerformance}>
+                  <BarChart data={subjectScores}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
                     <XAxis dataKey="subject" stroke="#64748b" fontSize={12} />
                     <YAxis stroke="#64748b" fontSize={12} domain={[0, 100]} />
@@ -1128,6 +1164,8 @@ export default function UnifiedDashboard({ currentUser, onLogout, permissions, d
             <NoticeInbox />
           ) : activeModule === "timetable" ? (
             <TimetableManagement sub_modules={getModulePermissions("timetable")} />
+          ) : activeModule === "exams" ? (
+            <ExamManagement sub_modules={getModulePermissions("exams")} />
           ) : (
             // Placeholder for other modules
             <div className="p-6 lg:p-8">
