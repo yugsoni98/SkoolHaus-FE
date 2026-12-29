@@ -102,6 +102,7 @@ const MODULES: Array<{
   { name: "reports", read: "fees.report.read", manage: null, needs: "fees", noun: "Report" },
   { name: "timetable", read: "timetable.read", manage: "timetable.manage", needs: "timetable", noun: "Timetable" },
   { name: "attendance", read: "attendance.read", manage: "attendance.mark", needs: "attendance", noun: "Attendance" },
+  { name: "messages", read: "comms.notice.read", manage: "comms.notice.publish", needs: "comms", noun: "Notice" },
   { name: "settings", read: "platform.setting.read", manage: "platform.setting.manage", noun: "Setting" },
 ];
 
@@ -120,6 +121,8 @@ export function legacyPermissions(p: MyPermissions, modulesOn: string[] = []): L
     }
     out.push({ module_id: m.name, module_name: m.name, sub_modules: subs.filter((x) => x.id || !m.ids) });
   }
+  // Everyone can read the notices sent to them
+  if (modulesOn.includes("comms")) out.push({ module_id: "inbox", module_name: "inbox", sub_modules: [{ id: 0, name: "View Notice" }] });
   return out;
 }
 
@@ -151,7 +154,7 @@ export async function loadSession(): Promise<Session> {
     api.get<Me>("/me", undefined, { school: false }),
     api.get<MyPermissions>("/me/permissions", undefined, { school: false }),
   ]);
-  const schools = await safe(() => listAll<School>("/platform/schools", {}, 500), [] as School[]);
+  const schools = me.kind === "staff" ? await safe(() => listAll<School>("/platform/schools", {}, 500), [] as School[]) : [];
   const remembered = getSchoolId();
   const school = schools.find((s) => s.id === remembered) || schools[0] || null;
   if ((school?.id ?? null) !== remembered) setSchoolId(school?.id ?? null);
@@ -170,6 +173,11 @@ export async function loadSession(): Promise<Session> {
       [] as string[],
     );
   }
+  if (me.kind !== "staff") {
+    // Parents and students work without a school header; their notices come from /me
+    const inbox = await safe(async () => { await api.get("/me/notices", undefined, { school: false }); return true; }, false);
+    if (inbox) modulesOn = ["comms"];
+  }
   const activeYear = years.find((y) => y.status === "active") || null;
   return { me, permissions, schools, school, years, activeYear, modulesOn };
 }
@@ -183,7 +191,10 @@ export function toLegacyUser(s: Session): LegacyUser {
     username: name,
     name,
     role,
-    permissions: legacyPermissions(s.permissions, s.modulesOn),
+    // Parents and students get their own screens in F7; until then, the dashboard and notices
+    permissions: s.me.kind === "staff"
+      ? legacyPermissions(s.permissions, s.modulesOn)
+      : legacyPermissions({ codes: {}, roles: [] } as unknown as MyPermissions, s.modulesOn),
     acadmic_year_flag: needsYear ? 0 : 1,
     hasAcademicYear: !!s.activeYear,
     isFirstTimeLogin: false,

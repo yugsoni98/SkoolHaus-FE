@@ -21,6 +21,8 @@ import {
   BookOpenCheck,
   Contact,
   ClipboardCheck,
+  MessageSquare,
+  Bell,
   Grid3x3
 } from "lucide-react";
 import { Button } from "./ui/button";
@@ -91,6 +93,8 @@ export default function ModernSidebar({
     { id: "reports", label: "Reports", icon: BarChart3 },
     { id: "timetable", label: "Timetable", icon: Clock },
     { id: "attendance", label: "Attendance", icon: Calendar },
+    { id: "messages", label: "Messages", icon: MessageSquare },
+    { id: "inbox", label: "Notices", icon: Bell },
     { id: "library", label: "Library", icon: BookOpen },
     { id: "settings", label: "Settings", icon: Settings }
   ];
