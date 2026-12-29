@@ -3,6 +3,7 @@ import { listStudents, studentGuardians, importStudents, IMPORT_SAMPLE } from ".
 import { listYears, listClasses, activeYear, text } from "../lib/api/academic";
 import { errorMessage } from "../lib/api/client";
 import { listInvoices } from "../lib/api/fees";
+import { studentSummary } from "../lib/api/attendance";
 import { motion, AnimatePresence } from "motion/react";
 import { 
   Users, 
@@ -147,6 +148,20 @@ export default function StudentManagement({ onBack }: StudentManagementProps) {
   const [selectedYear, setSelectedYear] = useState("all");
   const [currentPage, setCurrentPage] = useState(1);
   const [selectedStudent, setSelectedStudent] = useState<any>(null);
+
+  // This year's attendance for the student being viewed
+  useEffect(() => {
+    if (!selectedStudent) return;
+    let cancelled = false;
+    studentSummary(selectedStudent.id)
+      .then((r) => {
+        if (cancelled) return;
+        setSelectedStudent((cur: any) => (cur && cur.id === selectedStudent.id ? { ...cur, attendance: Math.round(r.percent) } : cur));
+      })
+      .catch(() => undefined);
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedStudent?.id]);
   const [showAddStudent, setShowAddStudent] = useState(false);
   const [showBulkUpload, setShowBulkUpload] = useState(false);
   const [expandedCards, setExpandedCards] = useState<Set<string>>(new Set());

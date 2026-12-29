@@ -14,6 +14,9 @@ import GuardianManagement from "./GuardianManagement";
 import AdmissionsManagement from "./AdmissionsManagement";
 import FeeManagement from "./FeeManagement";
 import FeeReports from "./FeeReports";
+import AttendanceManagement from "./AttendanceManagement";
+import { daily, isoDay } from "../lib/api/attendance";
+import { activeYear } from "../lib/api/academic";
 import { monthlyTrend, report, lakhs } from "../lib/api/fees";
 import LoadingScreen from "./LoadingScreen";
 import { User } from "../App";
@@ -377,8 +380,56 @@ export default function UnifiedDashboard({ currentUser, onLogout, permissions, d
     return () => { cancelled = true; };
   }, [canSeeFees]);
 
+  // Real attendance when the attendance module is on
+  const [attendanceToday, setAttendanceToday] = useState(attendanceOverviewData);
+  const [attendanceWeek, setAttendanceWeek] = useState(weeklyAttendanceData);
+  const [attendanceMetric, setAttendanceMetric] = useState<{ value: string; change: string } | null>(null);
+  const canSeeAttendance = sidebarPermissions.includes("attendance");
+
+  useEffect(() => {
+    if (!canSeeAttendance) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const year = await activeYear();
+        if (!year) return;
+        const now = new Date();
+        const r = await daily(year.id, isoDay(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 13)), isoDay(now));
+        if (cancelled) return;
+        const byDate = new Map(r.items.map((d) => [d.date, d]));
+        const week: { day: string; percentage: number }[] = [];
+        for (let back = 13; back >= 0 && week.length < 14; back--) {
+          const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - back);
+          const row = byDate.get(isoDay(d));
+          if (row && row.percent !== null) week.push({ day: d.toLocaleString("en-IN", { weekday: "short" }), percentage: row.percent });
+        }
+        setAttendanceWeek(week.slice(-5));
+        const today = byDate.get(isoDay(now));
+        if (today) {
+          setAttendanceToday([
+            { name: "Present", value: today.present + today.late + today.on_duty + today.half_day, color: "#10b981" },
+            { name: "Absent", value: today.absent, color: "#ef4444" },
+            ...(today.leave ? [{ name: "On leave", value: today.leave, color: "#8b5cf6" }] : []),
+          ]);
+        } else {
+          setAttendanceToday([{ name: "Not taken yet", value: 1, color: "#e5e7eb" }]);
+        }
+        const last = week[week.length - 1];
+        setAttendanceMetric({
+          value: today?.percent != null ? `${today.percent}%` : last ? `${last.percentage}%` : "-",
+          change: today ? `${today.sections_taken} of ${r.sections} sections taken today` : `No register taken today, ${r.sections} sections`,
+        });
+      } catch {
+        // Keep the sample figures if attendance can't be read
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [canSeeAttendance]);
+
   const metrics = allMetrics.map((m) =>
-    m.title === "Fee Collection" && feeMetric ? { ...m, value: feeMetric.value, change: feeMetric.change } : m
+    m.title === "Fee Collection" && feeMetric ? { ...m, value: feeMetric.value, change: feeMetric.change }
+      : m.title === "Attendance Rate" && m.role === "admin" && attendanceMetric ? { ...m, value: attendanceMetric.value, change: attendanceMetric.change }
+      : m
   );
   
   // Sync active module when prop changes (e.g., URL updates)
@@ -638,7 +689,7 @@ export default function UnifiedDashboard({ currentUser, onLogout, permissions, d
                 <ResponsiveContainer width="100%" height={300}>
                   <PieChart>
                     <Pie
-                      data={attendanceOverviewData}
+                      data={attendanceToday}
                       cx="50%"
                       cy="50%"
                       innerRadius={60}
@@ -646,7 +697,7 @@ export default function UnifiedDashboard({ currentUser, onLogout, permissions, d
                       paddingAngle={5}
                       dataKey="value"
                     >
-                      {attendanceOverviewData.map((entry, index) => (
+                      {attendanceToday.map((entry, index) => (
                         <Cell key={`cell-${index}`} fill={entry.color} />
                       ))}
                     </Pie>
@@ -772,7 +823,7 @@ export default function UnifiedDashboard({ currentUser, onLogout, permissions, d
               </CardHeader>
               <CardContent>
                 <ResponsiveContainer width="100%" height={250}>
-                  <LineChart data={weeklyAttendanceData}>
+                  <LineChart data={attendanceWeek}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
                     <XAxis dataKey="day" stroke="#64748b" fontSize={12} />
                     <YAxis stroke="#64748b" fontSize={12} domain={[80, 100]} />
@@ -1023,6 +1074,8 @@ export default function UnifiedDashboard({ currentUser, onLogout, permissions, d
             <FeeManagement sub_modules={getModulePermissions("finance")} />
           ) : activeModule === "reports" ? (
             <FeeReports />
+          ) : activeModule === "attendance" ? (
+            <AttendanceManagement sub_modules={getModulePermissions("attendance")} />
           ) : (
             // Placeholder for other modules
             <div className="p-6 lg:p-8">
