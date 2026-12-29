@@ -153,3 +153,20 @@ export interface MyTimetable {
 export function myTimetable(): Promise<MyTimetable> {
   return api.get("/me/timetable", undefined, { school: false });
 }
+
+// Rooms ------------------------------------------------------------------------------------------
+
+export type RoomKind = "classroom" | "lab" | "computer" | "library" | "hall" | "ground";
+export interface Room { id: string; code: string; name: string; kind: RoomKind; capacity: number | null; active: boolean }
+
+export async function listRooms(): Promise<Room[]> {
+  return items(await api.get("/timetable/rooms", { school_id: getSchoolId() }));
+}
+
+export function addRoom(body: { code: string; name: string; kind: RoomKind; capacity?: number | null }): Promise<Room> {
+  return api.post("/timetable/rooms", { school_id: getSchoolId(), ...body });
+}
+
+export function editRoom(id: string, body: { name?: string; kind?: RoomKind; capacity?: number | null; active?: boolean }): Promise<Room> {
+  return api.patch(`/timetable/rooms/${id}`, body);
+}

@@ -14,8 +14,10 @@ import { Label } from "./ui/label";
 import { toast } from "sonner@2.0.3";
 import {
   getSheet, saveSheet, listLeave, requestLeave, decideLeave, shortage, staffDays, markStaffDay, listStaffLeave,
-  decideStaffLeave, isoDay, type Sheet, type Mark, type Leave, type StaffDay,
+  decideStaffLeave, isoDay, attendanceSetup, queueSheet, isOffline, type Sheet, type Mark, type Leave, type StaffDay,
+  type AttendanceSetup,
 } from "../lib/api/attendance";
+import { DevicesPanel, UdiseCard, OfflineBanner, RegisterButtons } from "./AttendanceExtras";
 import { activeYear, listClasses, text, type SchoolClass, type Year } from "../lib/api/academic";
 import { listStudents, listStaff } from "../lib/api/people";
 import { parseCsv, saveCsv } from "../lib/api/fees";
@@ -60,6 +62,9 @@ export default function AttendanceManagement({ sub_modules = [] }: AttendanceMan
   const [classId, setClassId] = useState("");
   const [sectionId, setSectionId] = useState("");
   const [day, setDay] = useState(isoDay(new Date()));
+  const [setup, setSetup] = useState<AttendanceSetup | null>(null);
+  const [period, setPeriod] = useState(1);
+  const [queuedTick, setQueuedTick] = useState(0);
 
   // Register
   const [sheet, setSheet] = useState<Sheet | null>(null);
@@ -86,6 +91,7 @@ export default function AttendanceManagement({ sub_modules = [] }: AttendanceMan
       try {
         const y = await activeYear();
         setYear(y);
+        attendanceSetup().then(setSetup).catch(() => setSetup({ mode: "daily", periods_per_day: 8, minimum_percent: 75, edit_window_hours: 48 }));
         const list = y ? await listClasses(y.id) : [];
         setClasses(list);
         const first: any = list[0];
@@ -102,10 +108,12 @@ export default function AttendanceManagement({ sub_modules = [] }: AttendanceMan
   const sections: { id: string; name: string }[] = ((classes.find((c) => c.id === classId) as any)?.sections || []).map((x: any) => ({ id: String(x.id), name: String(x.name) }));
   const className = (c: SchoolClass) => text(c.name) || `Class ${c.grade_level}`;
 
+  const periodNow = setup?.mode === "period" ? period : 0;
+
   const loadSheet = useCallback(async () => {
-    if (!sectionId) return;
+    if (!sectionId || !setup) return;
     try {
-      const s = await getSheet(sectionId, day);
+      const s = await getSheet(sectionId, day, periodNow);
       setSheet(s);
       setMarks(Object.fromEntries(s.students.map((x) => [x.student_id, (x.mark || (x.on_leave ? "LV" : "P")) as Mark])));
       setNames((n) => ({ ...n, ...Object.fromEntries(s.students.map((x) => [x.student_id, x.name])) }));
@@ -113,7 +121,7 @@ export default function AttendanceManagement({ sub_modules = [] }: AttendanceMan
       setSheet(null);
       toast.error(errorMessage(e, "Failed to load the register"));
     }
-  }, [sectionId, day]);
+  }, [sectionId, day, setup, periodNow]);
 
   const loadLeaves = useCallback(async () => {
     try {
@@ -171,13 +179,24 @@ export default function AttendanceManagement({ sub_modules = [] }: AttendanceMan
     if (!sheet) return;
     setSaving(true);
     try {
-      const r = await saveSheet(sheet.section_id, {
+      const body = {
         date: sheet.date,
         version: sheet.version,
+        period: periodNow,
         marks: sheet.students.map((x) => ({ student_id: x.student_id, mark: marks[x.student_id] || "P" })),
-      });
-      toast.success(`Attendance saved: ${r.counts.P + r.counts.L} present, ${r.counts.A} absent`);
-      void loadSheet();
+      };
+      try {
+        const r = await saveSheet(sheet.section_id, body);
+        toast.success(`Attendance saved: ${r.counts.P + r.counts.L} present, ${r.counts.A} absent`);
+        void loadSheet();
+      } catch (e) {
+        if (!isOffline(e)) throw e;
+        const sec = sections.find((x) => x.id === sheet.section_id);
+        const cls = classes.find((c) => c.id === classId);
+        queueSheet({ ...body, section_id: sheet.section_id, section_name: `${cls ? className(cls) : ""} ${sec?.name || ""}`.trim() });
+        setQueuedTick((n) => n + 1);
+        toast.success("No internet. The register is saved on this device and goes when you're back online.");
+      }
     } catch (e) {
       if (e instanceof ApiError && e.code === "attendance.stale") {
         toast.error("Someone else changed this register. It has been reloaded; check it and save again.");
@@ -258,6 +277,12 @@ export default function AttendanceManagement({ sub_modules = [] }: AttendanceMan
         </>
       )}
       <Input type="date" value={day} max={isoDay(new Date())} onChange={(e) => setDay(e.target.value)} className="h-11 lg:w-48 border-gray-200 focus:border-primary" />
+      {withSection && setup?.mode === "period" && (
+        <Select value={String(period)} onValueChange={(v) => setPeriod(Number(v))}>
+          <SelectTrigger className="h-11 lg:w-36 border-gray-200 focus:border-primary"><SelectValue /></SelectTrigger>
+          <SelectContent>{Array.from({ length: setup.periods_per_day }, (_, i) => i + 1).map((n) => <SelectItem key={n} value={String(n)}>Period {n}</SelectItem>)}</SelectContent>
+        </Select>
+      )}
     </div>
   );
 
@@ -281,10 +306,14 @@ export default function AttendanceManagement({ sub_modules = [] }: AttendanceMan
           <TabsTrigger value="leave">Leave Requests</TabsTrigger>
           <TabsTrigger value="shortage">Below 75%</TabsTrigger>
           {canDo("attendance.staff.read") && <TabsTrigger value="staff">Staff</TabsTrigger>}
+          {canDo("attendance.device.manage", true) && <TabsTrigger value="devices">Punch Machines</TabsTrigger>}
         </TabsList>
+
+        {canDo("attendance.device.manage", true) && <TabsContent value="devices">{tab === "devices" && <DevicesPanel />}</TabsContent>}
 
         {/* Register ----------------------------------------------------------------------- */}
         <TabsContent value="register">
+          <OfflineBanner tick={queuedTick} onSent={() => void loadSheet()} />
           {pickers()}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
             {stat("Students", String(sheet?.students.length ?? 0), Users, "bg-blue-50", "text-blue-600")}
@@ -306,6 +335,7 @@ export default function AttendanceManagement({ sub_modules = [] }: AttendanceMan
                   )}
                   {!sheet.editable && <span className="text-sm text-gray-500">This register is locked for editing</span>}
                 </div>
+                <RegisterButtons sectionId={sheet.section_id} sectionName={`${(() => { const c = classes.find((x) => x.id === classId); return c ? className(c) : ""; })()} ${sections.find((x) => x.id === sheet.section_id)?.name || ""}`.trim()} month={sheet.date.slice(0, 7)} />
                 {sheet.editable && (
                   <div className="flex gap-2">
                     <Button variant="outline" size="sm" onClick={() => setAll("P")} className="border-gray-200 hover:border-emerald-500 hover:text-emerald-700">All present</Button>
@@ -433,6 +463,7 @@ export default function AttendanceManagement({ sub_modules = [] }: AttendanceMan
 
         {/* Below 75% --------------------------------------------------------------------------- */}
         <TabsContent value="shortage">
+          {year && canDo("attendance.report.read", true) && <UdiseCard yearId={year.id} />}
           <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6 mb-6 flex flex-col lg:flex-row gap-4 lg:items-end justify-between">
             <div className="space-y-2">
               <Label className="text-sm font-medium text-gray-700">Counted up to</Label>
