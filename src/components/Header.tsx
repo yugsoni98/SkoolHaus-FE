@@ -3,7 +3,7 @@ import { motion, AnimatePresence } from "motion/react";
 import { ChevronDown, Settings, LogOut, Calendar } from "lucide-react";
 import { Button } from "./ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "./ui/dropdown-menu";
-import logoImage from "../assets/8846fe07339637756c6807ce3f8a4a3c9f7dbf3e.png";
+const logoImage = "/brand/skoolhaus-icon.svg";
 import { apiFetch } from "../utils/api";
 
 interface HeaderProps {
@@ -87,7 +87,7 @@ export default function Header({ currentUser, pageTitle = "Dashboard" }: HeaderP
         >
           <motion.img
             src={logoImage}
-            alt="ClassHive Logo"
+            alt="SkoolHaus Logo"
             className="h-10 w-auto animate-logo-bubble-pop animate-logo-gentle-glow cursor-pointer"
             style={{ background: 'transparent' }}
             whileHover={{ scale: 1.05 }}
@@ -96,7 +96,7 @@ export default function Header({ currentUser, pageTitle = "Dashboard" }: HeaderP
 
           {/* Page Title - Desktop only */}
           <div className="hidden md:block">
-            <h1 className="text-classhive-navy">{pageTitle}</h1>
+            <h1 className="text-skoolhaus-navy">{pageTitle}</h1>
           </div>
         </motion.div>
 
@@ -112,7 +112,7 @@ export default function Header({ currentUser, pageTitle = "Dashboard" }: HeaderP
             <Button
               variant="outline"
               onClick={() => setShowYearDropdown(!showYearDropdown)}
-              className="flex items-center space-x-2 bg-classhive-light-blue border-classhive-blue/20 text-classhive-navy hover:bg-classhive-blue hover:text-white transition-all duration-200"
+              className="flex items-center space-x-2 bg-skoolhaus-light-blue border-skoolhaus-blue/20 text-skoolhaus-navy hover:bg-skoolhaus-blue hover:text-white transition-all duration-200"
             >
               <Calendar className="w-4 h-4" />
               <span className="font-mono text-sm hidden sm:inline">{selectedYearName}</span>
@@ -136,7 +136,7 @@ export default function Header({ currentUser, pageTitle = "Dashboard" }: HeaderP
                         setSelectedYearId(year.id);
                         setShowYearDropdown(false);
                       }}
-                      className={`w-full px-4 py-3 text-left font-mono text-sm hover:bg-classhive-light-blue transition-colors ${year.id === selectedYearId ? 'bg-classhive-light-blue text-classhive-blue' : 'text-gray-700'
+                      className={`w-full px-4 py-3 text-left font-mono text-sm hover:bg-skoolhaus-light-blue transition-colors ${year.id === selectedYearId ? 'bg-skoolhaus-light-blue text-skoolhaus-blue' : 'text-gray-700'
                         }`}
                       whileHover={{ backgroundColor: '#dbeafe' }}
                       whileTap={{ scale: 0.98 }}
@@ -155,16 +155,16 @@ export default function Header({ currentUser, pageTitle = "Dashboard" }: HeaderP
           {/* Settings & Logout Dropdown */}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="outline" className="flex items-center space-x-2 border-classhive-blue/20 hover:bg-classhive-light-blue">
-                <Settings className="w-4 h-4 text-classhive-blue" />
-                <span className="hidden sm:inline text-classhive-navy">Settings</span>
-                <ChevronDown className="w-4 h-4 text-classhive-blue" />
+              <Button variant="outline" className="flex items-center space-x-2 border-skoolhaus-blue/20 hover:bg-skoolhaus-light-blue">
+                <Settings className="w-4 h-4 text-skoolhaus-blue" />
+                <span className="hidden sm:inline text-skoolhaus-navy">Settings</span>
+                <ChevronDown className="w-4 h-4 text-skoolhaus-blue" />
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-56">
               <div className="px-3 py-2 border-b border-border">
-                <p className="text-sm text-classhive-dark-gray">Signed in as</p>
-                <p className="text-sm font-medium text-classhive-navy">{currentUser}</p>
+                <p className="text-sm text-skoolhaus-dark-gray">Signed in as</p>
+                <p className="text-sm font-medium text-skoolhaus-navy">{currentUser}</p>
               </div>
 
               <DropdownMenuItem onClick={handleSettings} className="flex items-center space-x-2 cursor-pointer">

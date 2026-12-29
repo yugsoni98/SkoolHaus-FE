@@ -30,6 +30,7 @@ import {
   Award
 } from "lucide-react";
 import { Button } from "./ui/button";
+import { PoweredBy, SchoolBadge, useSchoolBrand } from "./brand/SchoolBrand";
 
 interface ModernSidebarProps {
   activeModule: string;
@@ -60,15 +61,11 @@ export default function ModernSidebar({
   instituteLogo,
 }: ModernSidebarProps) {
   const [hoveredItem, setHoveredItem] = useState<string | null>(null);
-  const [logoError, setLogoError] = useState(false);
-  const nameToShow = (instituteName || localStorage.getItem('institute_name') || 'Springfield Academy').toString();
-  const rawLogo = (instituteLogo || localStorage.getItem('institute_logo') || '').toString();
-  const toImageSrc = (val: string) => {
-    const s = (val || '').trim();
-    if (!s) return '';
-    return s.startsWith('data:image') ? s : `data:image/png;base64,${s}`;
-  };
-  const logoSrc = toImageSrc(rawLogo);
+  // The school's own name and logo; the old institute_* keys are only a first-paint fallback
+  const brand = useSchoolBrand();
+  const nameToShow = (brand.name || instituteName || localStorage.getItem('institute_name') || '').toString();
+  const logoSrc = brand.logo || instituteLogo || null;
+  const tagline = brand.school?.short_name?.en && brand.school.short_name.en !== nameToShow ? brand.school.short_name.en : (brand.school?.code ? `School code ${brand.school.code}` : "");
   const toSlug = (label: string) =>
     label
       .toLowerCase()
@@ -160,21 +157,10 @@ export default function ModernSidebar({
                 animate={{ opacity: 1 }}
                 className="flex items-center gap-3"
               >
-                {logoSrc && !logoError ? (
-                  <img
-                    src={logoSrc}
-                    alt="Institute Logo"
-                    className="w-10 h-10 rounded-full object-cover border border-gray-200"
-                    onError={() => setLogoError(true)}
-                  />
-                ) : (
-                  <div className="w-10 h-10 rounded-full bg-gradient-to-br from-classhive-orange to-classhive-blue flex items-center justify-center animate-logo-gentle-glow">
-                    <School className="w-6 h-6 text-white" />
-                  </div>
-                )}
+                <SchoolBadge name={nameToShow || "School"} logo={logoSrc} size={40} className="animate-logo-gentle-glow" />
                 <div className="flex-1 min-w-0">
                   <h2 className="font-semibold text-gray-900 truncate">{nameToShow}</h2>
-                  <p className="text-xs text-gray-500 truncate">Excellence in Education</p>
+                  {tagline && <p className="text-xs text-gray-500 truncate">{tagline}</p>}
                 </div>
               </motion.div>
             ) : (
@@ -183,18 +169,7 @@ export default function ModernSidebar({
                 animate={{ opacity: 1 }}
                 className="flex justify-center"
               >
-                {logoSrc && !logoError ? (
-                  <img
-                    src={logoSrc}
-                    alt="Institute Logo"
-                    className="w-8 h-8 rounded-full object-cover border border-gray-200"
-                    onError={() => setLogoError(true)}
-                  />
-                ) : (
-                  <div className="w-8 h-8 rounded-full bg-gradient-to-br from-classhive-orange to-classhive-blue flex items-center justify-center animate-logo-gentle-glow">
-                    <School className="w-5 h-5 text-white" />
-                  </div>
-                )}
+                <SchoolBadge name={nameToShow || "School"} logo={logoSrc} size={32} />
               </motion.div>
             )}
           </div>
@@ -213,7 +188,7 @@ export default function ModernSidebar({
                     onClick={() => handleItemClick(item.id)}
                     className={`w-full flex items-center space-x-3 px-3 py-3 rounded-xl transition-all duration-200 group relative overflow-hidden ${
                       activeModule === item.id
-                        ? 'bg-gradient-to-r from-classhive-blue to-classhive-green text-white shadow-lg'
+                        ? 'bg-gradient-to-r from-skoolhaus-blue to-skoolhaus-green text-white shadow-lg'
                         : 'text-gray-600 hover:text-gray-900 hover:bg-gray-100/80'
                     } ${isCollapsed ? 'justify-center' : ''}`}
                     whileHover={{ scale: 1.02 }}
@@ -223,7 +198,7 @@ export default function ModernSidebar({
                     {/* Hover background effect */}
                     {activeModule !== item.id && (
                       <motion.div
-                        className="absolute inset-0 bg-gradient-to-r from-classhive-blue/10 to-classhive-green/10 rounded-xl"
+                        className="absolute inset-0 bg-gradient-to-r from-skoolhaus-blue/10 to-skoolhaus-green/10 rounded-xl"
                         initial={{ opacity: 0, scale: 0.8 }}
                         animate={{ 
                           opacity: hoveredItem === item.id ? 1 : 0,
@@ -281,6 +256,15 @@ export default function ModernSidebar({
               ))}
             </div>
           </nav>
+
+          {/* Powered by SkoolHaus */}
+          <div className={`border-t border-gray-200/80 ${isCollapsed ? "py-3 flex justify-center" : "px-4 py-3"}`}>
+            {isCollapsed ? (
+              <img src="/brand/skoolhaus-icon.svg" alt="Powered by SkoolHaus" title="Powered by SkoolHaus" className="w-6 h-6" style={{ imageRendering: "pixelated" }} />
+            ) : (
+              <PoweredBy height={12} />
+            )}
+          </div>
 
           {/* Collapse Toggle - Desktop Only */}
           {!isMobile && (

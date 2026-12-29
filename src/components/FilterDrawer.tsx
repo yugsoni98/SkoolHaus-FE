@@ -181,7 +181,7 @@ export default function FilterDrawer({
               {/* Header */}
               <div className="flex items-center justify-between p-6 border-b border-gray-200">
                 <div className="flex items-center gap-3">
-                  <div className="w-8 h-8 rounded-2xl bg-gradient-to-br from-classhive-orange to-classhive-blue flex items-center justify-center">
+                  <div className="w-8 h-8 rounded-2xl bg-gradient-to-br from-skoolhaus-orange to-skoolhaus-blue flex items-center justify-center">
                     <Filter className="w-4 h-4 text-white" />
                   </div>
                   <div>
@@ -246,7 +246,7 @@ export default function FilterDrawer({
                   </Button>
                   <Button
                     onClick={handleApply}
-                    className="flex-1 bg-gradient-to-r from-classhive-orange to-classhive-blue text-white hover:from-classhive-orange/90 hover:to-classhive-blue/90"
+                    className="flex-1 bg-gradient-to-r from-skoolhaus-orange to-skoolhaus-blue text-white hover:from-skoolhaus-orange/90 hover:to-skoolhaus-blue/90"
                   >
                     <Check className="w-4 h-4 mr-2" />
                     Apply Filters
@@ -279,7 +279,7 @@ export function FilterButton({ onClick, activeFilterCount, className = "" }: Fil
       Filter
       {activeFilterCount > 0 && (
         <Badge 
-          className="absolute -top-2 -right-2 w-5 h-5 p-0 flex items-center justify-center bg-classhive-orange text-white text-xs"
+          className="absolute -top-2 -right-2 w-5 h-5 p-0 flex items-center justify-center bg-skoolhaus-orange text-white text-xs"
         >
           {activeFilterCount}
         </Badge>

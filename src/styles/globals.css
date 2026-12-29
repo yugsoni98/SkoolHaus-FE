@@ -45,19 +45,19 @@
   --sidebar-border: #e2e8f0;
   --sidebar-ring: #1877F2;
 
-  /* ClassHive Brand Colors - Updated to match guidelines */
-  --classhive-orange: #FFA726;
-  --classhive-blue: #1877F2;
-  --classhive-green: #10b981;
-  --classhive-navy: #1e40af;
-  --classhive-purple: #8b5cf6;
-  --classhive-light-orange: #FFE0B2;
-  --classhive-light-blue: #dbeafe;
-  --classhive-light-green: #d1fae5;
-  --classhive-light-purple: #ede9fe;
-  --classhive-yellow: #fef3c7;
-  --classhive-gray: #f8fafc;
-  --classhive-dark-gray: #64748b;
+  /* SkoolHaus Brand Colors - Updated to match guidelines */
+  --skoolhaus-orange: #FFA726;
+  --skoolhaus-blue: #1877F2;
+  --skoolhaus-green: #10b981;
+  --skoolhaus-navy: #1e40af;
+  --skoolhaus-purple: #8b5cf6;
+  --skoolhaus-light-orange: #FFE0B2;
+  --skoolhaus-light-blue: #dbeafe;
+  --skoolhaus-light-green: #d1fae5;
+  --skoolhaus-light-purple: #ede9fe;
+  --skoolhaus-yellow: #fef3c7;
+  --skoolhaus-gray: #f8fafc;
+  --skoolhaus-dark-gray: #64748b;
 }
 
 .dark {
@@ -130,18 +130,18 @@
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
 
-  --color-classhive-orange: var(--classhive-orange);
-  --color-classhive-blue: var(--classhive-blue);
-  --color-classhive-green: var(--classhive-green);
-  --color-classhive-navy: var(--classhive-navy);
-  --color-classhive-purple: var(--classhive-purple);
-  --color-classhive-light-orange: var(--classhive-light-orange);
-  --color-classhive-light-blue: var(--classhive-light-blue);
-  --color-classhive-light-green: var(--classhive-light-green);
-  --color-classhive-light-purple: var(--classhive-light-purple);
-  --color-classhive-yellow: var(--classhive-yellow);
-  --color-classhive-gray: var(--classhive-gray);
-  --color-classhive-dark-gray: var(--classhive-dark-gray);
+  --color-skoolhaus-orange: var(--skoolhaus-orange);
+  --color-skoolhaus-blue: var(--skoolhaus-blue);
+  --color-skoolhaus-green: var(--skoolhaus-green);
+  --color-skoolhaus-navy: var(--skoolhaus-navy);
+  --color-skoolhaus-purple: var(--skoolhaus-purple);
+  --color-skoolhaus-light-orange: var(--skoolhaus-light-orange);
+  --color-skoolhaus-light-blue: var(--skoolhaus-light-blue);
+  --color-skoolhaus-light-green: var(--skoolhaus-light-green);
+  --color-skoolhaus-light-purple: var(--skoolhaus-light-purple);
+  --color-skoolhaus-yellow: var(--skoolhaus-yellow);
+  --color-skoolhaus-gray: var(--skoolhaus-gray);
+  --color-skoolhaus-dark-gray: var(--skoolhaus-dark-gray);
 }
 
 @layer base {

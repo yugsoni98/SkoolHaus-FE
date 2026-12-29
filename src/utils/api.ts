@@ -1,5 +1,5 @@
 // Fetch wrapper kept for the screens that still call it directly.
-// It now carries the new sign-in: the in-memory access token, the X-ClassHive-Client and
+// It now carries the new sign-in: the in-memory access token, the X-SkoolHaus-Client and
 // X-School-Id headers, the refresh cookie, and one retry after a token refresh on a 401.
 // New code should use api() from src/lib/api/client.ts instead.
 import { endSession, getAccessToken, getSchoolId, refreshSession } from "../lib/api/client";
@@ -27,7 +27,7 @@ export function clearAuthAndRedirect() {
 function withAuth(init: RequestInit & { auth?: boolean } | undefined): RequestInit {
   const useAuth = init?.auth ?? true; // default: true
   const headers = new Headers(init?.headers || {});
-  headers.set('X-ClassHive-Client', 'web');
+  headers.set('X-SkoolHaus-Client', 'web');
   if (useAuth) {
     const token = getAuthToken();
     if (token) headers.set('Authorization', `Bearer ${token}`);

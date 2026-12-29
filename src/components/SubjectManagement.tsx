@@ -496,7 +496,7 @@ export default function SubjectManagement({ sub_modules }: { sub_modules?: any[]
     <div className="p-4 lg:p-8 space-y-6 pb-24">
       <div className="flex flex-col gap-2">
         <h1 className="flex items-center gap-3 mb-1">
-          <div className="w-8 h-8 lg:w-10 lg:h-10 rounded-2xl bg-gradient-to-br from-classhive-orange to-classhive-blue flex items-center justify-center">
+          <div className="w-8 h-8 lg:w-10 lg:h-10 rounded-2xl bg-gradient-to-br from-skoolhaus-orange to-skoolhaus-blue flex items-center justify-center">
             <BookOpen className="w-4 h-4 lg:w-6 lg:h-6 text-white" />
           </div>
           Subject Management

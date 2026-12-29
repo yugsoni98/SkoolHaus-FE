@@ -185,8 +185,8 @@ export default function Sidebar({
                   <motion.div
                     className={`flex items-center justify-between rounded-lg transition-all duration-200 cursor-pointer group ${
                       activeModule === item.id
-                        ? 'bg-classhive-light-blue text-classhive-blue'
-                        : 'text-classhive-dark-gray hover:bg-classhive-gray hover:text-classhive-navy'
+                        ? 'bg-skoolhaus-light-blue text-skoolhaus-blue'
+                        : 'text-skoolhaus-dark-gray hover:bg-skoolhaus-gray hover:text-skoolhaus-navy'
                     }`}
                     onClick={() => {
                       handleItemClick(item.id);
@@ -199,7 +199,7 @@ export default function Sidebar({
                   >
                     <div className={`flex items-center space-x-3 p-3 flex-1 ${isCollapsed ? 'justify-center' : ''}`}>
                       <item.icon className={`w-5 h-5 flex-shrink-0 ${
-                        activeModule === item.id ? 'text-classhive-blue' : ''
+                        activeModule === item.id ? 'text-skoolhaus-blue' : ''
                       }`} />
                       
                       <AnimatePresence>
@@ -242,7 +242,7 @@ export default function Sidebar({
                         {item.subItems.map((subItem) => (
                           <motion.div
                             key={subItem}
-                            className="text-xs text-classhive-dark-gray hover:text-classhive-navy py-2 px-3 rounded cursor-pointer hover:bg-classhive-gray transition-colors duration-200"
+                            className="text-xs text-skoolhaus-dark-gray hover:text-skoolhaus-navy py-2 px-3 rounded cursor-pointer hover:bg-skoolhaus-gray transition-colors duration-200"
                             whileHover={{ x: 4 }}
                             transition={{ type: "spring", stiffness: 300 }}
                           >

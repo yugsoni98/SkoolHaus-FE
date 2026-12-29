@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { DataLoader } from "./LoadingScreen";
 import { motion } from "motion/react";
 import {
   BookOpenCheck,
@@ -229,7 +230,7 @@ export default function ClassManagement({ sub_modules }: ClassManagementProps) {
       <div className="flex flex-col gap-4">
         <div>
           <h1 className="flex items-center gap-3 mb-2">
-            <div className="w-8 h-8 lg:w-10 lg:h-10 rounded-2xl bg-gradient-to-br from-classhive-orange to-classhive-blue flex items-center justify-center">
+            <div className="w-8 h-8 lg:w-10 lg:h-10 rounded-2xl bg-gradient-to-br from-skoolhaus-orange to-skoolhaus-blue flex items-center justify-center">
               <BookOpenCheck className="w-4 h-4 lg:w-6 lg:h-6 text-white" />
             </div>
             Class Management
@@ -267,9 +268,7 @@ export default function ClassManagement({ sub_modules }: ClassManagementProps) {
 
       {/* Loader */}
       {canView && loading && (
-        <div className="flex items-center justify-center py-10">
-          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-classhive-blue"></div>
-        </div>
+        <DataLoader label="Loading classes" />
       )}
 
       {/* Classes Grid */}
@@ -305,7 +304,7 @@ export default function ClassManagement({ sub_modules }: ClassManagementProps) {
       {!searchTerm && getActiveFilterCount() === 0 && canAdd && (
             <Button
               onClick={handleAddClass}
-              className="bg-gradient-to-r from-classhive-orange to-classhive-blue text-white"
+              className="bg-gradient-to-r from-skoolhaus-orange to-skoolhaus-blue text-white"
             >
               <Plus className="w-4 h-4 mr-2" />
               Add Class
@@ -338,7 +337,7 @@ export default function ClassManagement({ sub_modules }: ClassManagementProps) {
           <Button
             onClick={handleAddClass}
             size="lg"
-            className="w-14 h-14 rounded-full bg-gradient-to-r from-classhive-orange to-classhive-blue hover:from-classhive-orange/90 hover:to-classhive-blue/90 text-white shadow-lg hover:shadow-xl transition-all duration-300 hover:scale-110"
+            className="w-14 h-14 rounded-full bg-gradient-to-r from-skoolhaus-orange to-skoolhaus-blue hover:from-skoolhaus-orange/90 hover:to-skoolhaus-blue/90 text-white shadow-lg hover:shadow-xl transition-all duration-300 hover:scale-110"
           >
             <Plus className="w-6 h-6" />
           </Button>
@@ -414,7 +413,7 @@ function ClassCard({ classData, onEdit, onDelete, formatDate, canEdit, canDelete
                   {classData.status}
                 </Badge>
                 {classData.code && (
-                  <Badge className="text-xs bg-classhive-light-blue text-classhive-blue hover:bg-classhive-light-blue">
+                  <Badge className="text-xs bg-skoolhaus-light-blue text-skoolhaus-blue hover:bg-skoolhaus-light-blue">
                     {classData.code}
                   </Badge>
                 )}
@@ -426,7 +425,7 @@ function ClassCard({ classData, onEdit, onDelete, formatDate, canEdit, canDelete
               <button
                 onClick={onEdit}
                 disabled={!canEdit}
-                className={`w-8 h-8 rounded-lg transition-colors flex items-center justify-center ${canEdit ? "bg-classhive-light-blue text-classhive-blue hover:bg-classhive-blue hover:text-white" : "bg-gray-100 text-gray-400 cursor-not-allowed"}`}
+                className={`w-8 h-8 rounded-lg transition-colors flex items-center justify-center ${canEdit ? "bg-skoolhaus-light-blue text-skoolhaus-blue hover:bg-skoolhaus-blue hover:text-white" : "bg-gray-100 text-gray-400 cursor-not-allowed"}`}
                 title={canEdit ? "Edit" : "No permission"}
               >
                 <Edit className="w-4 h-4" />
@@ -444,12 +443,12 @@ function ClassCard({ classData, onEdit, onDelete, formatDate, canEdit, canDelete
 
           {/* Class Stats */}
           <div className="grid grid-cols-2 gap-4 mb-4">
-            <div className="text-center p-3 bg-classhive-light-green rounded-lg">
-              <p className="text-lg font-semibold text-classhive-green">{classData.studentCount}</p>
+            <div className="text-center p-3 bg-skoolhaus-light-green rounded-lg">
+              <p className="text-lg font-semibold text-skoolhaus-green">{classData.studentCount}</p>
               <p className="text-xs text-gray-600">Students</p>
             </div>
-            <div className="text-center p-3 bg-classhive-light-orange rounded-lg">
-              <p className="text-lg font-semibold text-classhive-orange">{classData.sectionCount}</p>
+            <div className="text-center p-3 bg-skoolhaus-light-orange rounded-lg">
+              <p className="text-lg font-semibold text-skoolhaus-orange">{classData.sectionCount}</p>
               <p className="text-xs text-gray-600">Sections</p>
             </div>
           </div>
@@ -531,7 +530,7 @@ function ClassDialog({ open, onOpenChange, classData, onSave }: ClassDialogProps
             <X className="w-4 h-4 mr-2" />
             Cancel
           </Button>
-          <Button onClick={handleSubmit} className="bg-gradient-to-r from-classhive-orange to-classhive-blue text-white">
+          <Button onClick={handleSubmit} className="bg-gradient-to-r from-skoolhaus-orange to-skoolhaus-blue text-white">
             <Save className="w-4 h-4 mr-2" />
             {classData ? "Update" : "Create"} Class
           </Button>

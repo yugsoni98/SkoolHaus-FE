@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
+import { DataLoader } from "./LoadingScreen";
 import { motion } from "motion/react";
 import { BarChart3, Download, CalendarDays, Wallet, AlertTriangle } from "lucide-react";
 import { Button } from "./ui/button";
@@ -129,7 +130,7 @@ export default function FeeReports() {
               <TableRow><TableCell colSpan={Math.max(1, data.header.length)} className="text-center text-gray-500 py-12">Nothing for these dates</TableCell></TableRow>
             )}
             {loading && (
-              <TableRow><TableCell colSpan={Math.max(1, data?.header.length || 1)} className="text-center text-gray-500 py-12">Loading...</TableCell></TableRow>
+              <TableRow><TableCell colSpan={Math.max(1, data?.header.length || 1)} className="p-0"><DataLoader label="Loading report" /></TableCell></TableRow>
             )}
           </TableBody>
         </Table>

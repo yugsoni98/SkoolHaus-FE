@@ -18,7 +18,7 @@ import { Button } from "./ui/button";
 import { Badge } from "./ui/badge";
 import { Avatar, AvatarFallback } from "./ui/avatar";
 import { toast } from "sonner";
-import logoImage from "../assets/8846fe07339637756c6807ce3f8a4a3c9f7dbf3e.png";
+import { SchoolBadge, useSchoolBrand } from "./brand/SchoolBrand";
 import { User as UserType } from "../App";
 
 interface ModernHeaderProps {
@@ -51,6 +51,10 @@ export default function ModernHeader({
   isMobile,
   canSetCurrentAcademicYear = true,
 }: ModernHeaderProps) {
+  const brand = useSchoolBrand();
+  useEffect(() => {
+    document.title = brand.name ? `${brand.name} · SkoolHaus` : "SkoolHaus";
+  }, [brand.name]);
   const [showNotifications, setShowNotifications] = useState(false);
   const [showProfile, setShowProfile] = useState(false);
   const [showAcademicYear, setShowAcademicYear] = useState(false);
@@ -86,10 +90,10 @@ export default function ModernHeader({
     void loadNotifications();
     const t = setInterval(() => void loadNotifications(), 180_000);
     const again = () => void loadNotifications();
-    window.addEventListener("classhive:notices-changed", again);
+    window.addEventListener("skoolhaus:notices-changed", again);
     return () => {
       clearInterval(t);
-      window.removeEventListener("classhive:notices-changed", again);
+      window.removeEventListener("skoolhaus:notices-changed", again);
     };
   }, [loadNotifications]);
 
@@ -217,16 +221,11 @@ export default function ModernHeader({
               animate={{ opacity: 1, x: 0 }}
               transition={{ duration: 0.5 }}
             >
-              <motion.img 
-                src={logoImage} 
-                alt="ClassHive Logo" 
-                className="h-8 w-auto animate-logo-bubble-pop"
-                style={{ background: 'transparent' }}
-                whileHover={{ scale: 1.05 }}
-                transition={{ type: "spring", stiffness: 400 }}
-              />
+              <motion.div whileHover={{ scale: 1.05 }} transition={{ type: "spring", stiffness: 400 }} className="animate-logo-bubble-pop">
+                <SchoolBadge name={brand.name || "School"} logo={brand.logo} size={36} rounded="xl" />
+              </motion.div>
               {!isMobile && (
-                <span className="text-xl font-semibold text-gray-900">ClassHive</span>
+                <span className="text-xl font-semibold text-gray-900 truncate max-w-[22rem]" title={brand.name}>{brand.name || (brand.ready ? "SkoolHaus" : "")}</span>
               )}
             </motion.div>
           </div>
@@ -271,7 +270,7 @@ export default function ModernHeader({
           void updateCurrentAcademicYear(year.id, prev);
                             }}
                             className={`w-full justify-between text-left p-3 hover:bg-gray-100 transition-colors rounded-lg ${
-                              selectedYearId === year.id ? 'bg-classhive-light-blue text-classhive-blue' : ''
+                              selectedYearId === year.id ? 'bg-skoolhaus-light-blue text-skoolhaus-blue' : ''
                             }`}
                           >
                             <span>{year.label}</span>
@@ -317,7 +316,7 @@ export default function ModernHeader({
                     <div className="p-4 border-b border-gray-100">
                       <div className="flex items-center space-x-3">
                         <Avatar className="w-10 h-10 border-2 border-gray-200">
-                          <AvatarFallback className="bg-gradient-to-br from-classhive-blue to-classhive-green text-white font-medium">
+                          <AvatarFallback className="bg-gradient-to-br from-skoolhaus-blue to-skoolhaus-green text-white font-medium">
                             {getUserInitials(currentUser.name)}
                           </AvatarFallback>
                         </Avatar>
@@ -396,7 +395,7 @@ export default function ModernHeader({
                             variant="ghost"
                             size="sm"
                             onClick={markAllAsRead}
-                            className="text-xs text-classhive-blue hover:text-classhive-navy"
+                            className="text-xs text-skoolhaus-blue hover:text-skoolhaus-navy"
                           >
                             Mark all read
                           </Button>
@@ -413,7 +412,7 @@ export default function ModernHeader({
                         <motion.div
                           key={notification.id}
                           className={`p-4 border-b border-gray-50 hover:bg-gray-50/50 cursor-pointer transition-colors ${
-                            !notification.read ? 'bg-classhive-light-blue/30' : ''
+                            !notification.read ? 'bg-skoolhaus-light-blue/30' : ''
                           }`}
                           onClick={() => markAsRead(notification.id)}
                           whileHover={{ x: 4 }}
@@ -435,7 +434,7 @@ export default function ModernHeader({
                               </p>
                             </div>
                             {!notification.read && (
-                              <div className="w-2 h-2 bg-classhive-blue rounded-full flex-shrink-0 mt-2" />
+                              <div className="w-2 h-2 bg-skoolhaus-blue rounded-full flex-shrink-0 mt-2" />
                             )}
                           </div>
                         </motion.div>
@@ -449,7 +448,7 @@ export default function ModernHeader({
             {/* User Avatar (Quick Profile View) */}
             <div className="flex items-center space-x-2">
               <Avatar className="w-8 h-8 border-2 border-gray-200">
-                <AvatarFallback className="bg-gradient-to-br from-classhive-blue to-classhive-green text-white text-sm font-medium">
+                <AvatarFallback className="bg-gradient-to-br from-skoolhaus-blue to-skoolhaus-green text-white text-sm font-medium">
                   {getUserInitials(currentUser?.name || currentUser?.username || '')}
                 </AvatarFallback>
               </Avatar>

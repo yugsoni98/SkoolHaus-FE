@@ -249,7 +249,7 @@ export default function InstituteManagement() {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="text-3xl font-semibold text-gray-900 flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-classhive-blue to-classhive-green flex items-center justify-center">
+            <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-skoolhaus-blue to-skoolhaus-green flex items-center justify-center">
               <Building2 className="w-6 h-6 text-white" />
             </div>
             Institute Management
@@ -306,7 +306,7 @@ export default function InstituteManagement() {
             {/* Add Button */}
             <Button 
               onClick={handleAddInstitute}
-              className="bg-gradient-to-r from-classhive-blue to-classhive-green hover:from-classhive-blue/90 hover:to-classhive-green/90 text-white px-6"
+              className="bg-gradient-to-r from-skoolhaus-blue to-skoolhaus-green hover:from-skoolhaus-blue/90 hover:to-skoolhaus-green/90 text-white px-6"
             >
               <Plus className="w-4 h-4 mr-2" />
               Add New Institute
@@ -373,7 +373,7 @@ export default function InstituteManagement() {
                               variant="ghost"
                               size="sm"
                               onClick={() => handleEditInstitute(institute)}
-                              className="text-classhive-blue hover:text-classhive-blue/80"
+                              className="text-skoolhaus-blue hover:text-skoolhaus-blue/80"
                             >
                               <Edit className="w-4 h-4" />
                             </Button>
@@ -416,7 +416,7 @@ export default function InstituteManagement() {
             {/* Add Button */}
             <Button 
               onClick={handleAddRole}
-              className="bg-gradient-to-r from-classhive-purple to-classhive-blue hover:from-classhive-purple/90 hover:to-classhive-blue/90 text-white px-6"
+              className="bg-gradient-to-r from-skoolhaus-purple to-skoolhaus-blue hover:from-skoolhaus-purple/90 hover:to-skoolhaus-blue/90 text-white px-6"
             >
               <Plus className="w-4 h-4 mr-2" />
               Create Role
@@ -439,7 +439,7 @@ export default function InstituteManagement() {
                         <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${
                           role.isSystem 
                             ? 'bg-gradient-to-br from-red-500 to-red-600' 
-                            : 'bg-gradient-to-br from-classhive-purple to-classhive-blue'
+                            : 'bg-gradient-to-br from-skoolhaus-purple to-skoolhaus-blue'
                         }`}>
                           <Shield className="w-5 h-5 text-white" />
                         </div>
@@ -684,7 +684,7 @@ function InstituteDialog({ open, onOpenChange, institute, onSave }: InstituteDia
             <X className="w-4 h-4 mr-2" />
             Cancel
           </Button>
-          <Button onClick={handleSubmit} className="bg-gradient-to-r from-classhive-blue to-classhive-green text-white">
+          <Button onClick={handleSubmit} className="bg-gradient-to-r from-skoolhaus-blue to-skoolhaus-green text-white">
             <Save className="w-4 h-4 mr-2" />
             {institute ? "Update" : "Create"} Institute
           </Button>
@@ -861,7 +861,7 @@ function RoleDialog({
             Cancel
           </Button>
           {!role?.isSystem && (
-            <Button onClick={handleSubmit} className="bg-gradient-to-r from-classhive-purple to-classhive-blue text-white">
+            <Button onClick={handleSubmit} className="bg-gradient-to-r from-skoolhaus-purple to-skoolhaus-blue text-white">
               <Save className="w-4 h-4 mr-2" />
               {role ? "Update" : "Create"} Role
             </Button>

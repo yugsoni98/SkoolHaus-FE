@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
+import { DataLoader } from "./LoadingScreen";
 import { motion } from "motion/react";
 import { Sun, Clock, ClipboardCheck, CalendarDays, Bell, Users, Plus, ArrowRight, GraduationCap } from "lucide-react";
 import { Button } from "./ui/button";
@@ -115,6 +116,8 @@ export default function TeacherDay({ onNavigate, canTakeRegister, canEnterMarks 
         </div>
         <Button onClick={() => setOpen(true)} className="flex items-center gap-2 bg-primary hover:bg-primary/90"><Plus className="w-4 h-4" />Ask for Leave</Button>
       </motion.div>
+
+      {loading && <DataLoader label="Loading your day" />}
 
       {!loading && !day && (
         <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-12 text-center text-gray-600 mb-6">

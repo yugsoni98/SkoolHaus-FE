@@ -4,13 +4,22 @@
     <head>
       <meta charset="UTF-8" />
       <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-      <link rel="icon" type="image/png" href="src/assets/8846fe07339637756c6807ce3f8a4a3c9f7dbf3e.png" />
-      <title>ClassHive</title>
+      <meta name="description" content="School management for fees, attendance, timetables, exams and parents. Powered by SkoolHaus." />
+      <meta name="theme-color" content="#1877F2" />
+      <link rel="icon" href="/favicon.ico" sizes="48x48" />
+      <link rel="icon" type="image/svg+xml" href="/brand/skoolhaus-icon.svg" />
+      <link rel="apple-touch-icon" href="/png/apple-touch-icon.png" />
+      <link rel="manifest" href="/site.webmanifest" />
+      <title>SkoolHaus</title>
+      <style>
+        /* Shown until the app starts: the SkoolHaus pixel house building itself */
+        .boot{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:linear-gradient(135deg,#dbeafe 0%,#ffffff 50%,#d1fae5 100%);font-family:Poppins,system-ui,sans-serif;color:#64748b;font-size:13px}
+        .boot img{width:112px;height:112px;image-rendering:pixelated}
+      </style>
     </head>
 
     <body>
-      <div id="root"></div>
+      <div id="root"><div class="boot" role="status" aria-label="Loading"><img src="/brand/skoolhaus-house-loader.svg" alt="" />Loading</div></div>
       <script type="module" src="/src/main.tsx"></script>
     </body>
   </html>
-  

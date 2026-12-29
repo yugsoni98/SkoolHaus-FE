@@ -1,0 +1,101 @@
+/* SkoolHaus loaders. Colours match the app's --classhive-* values. */
+.shl {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 24px;
+  font-family: Poppins, system-ui, sans-serif;
+  color: #1e293b;
+  text-align: center;
+}
+.shl--fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  justify-content: center;
+  background: linear-gradient(135deg, #dbeafe 0%, #ffffff 50%, #d1fae5 100%);
+}
+.shl--dark { color: #ffffff; }
+.shl--dark.shl--fullscreen { background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%); }
+
+.shl-stage { position: relative; flex-shrink: 0; margin-bottom: 4px; }
+.shl-ring { position: absolute; inset: 0; width: 100%; height: 100%; }
+.shl-ring rect { opacity: 0.18; animation: shl-chase 1.6s linear infinite; }
+@keyframes shl-chase {
+  0% { opacity: 1; }
+  40% { opacity: 0.18; }
+  100% { opacity: 0.18; }
+}
+.shl-logo {
+  position: absolute;
+  inset: 16%;
+  width: 68%;
+  height: 68%;
+  box-sizing: border-box;
+  object-fit: contain;
+  padding: 6%;
+  border-radius: 14px;
+  background: #ffffff;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.14);
+}
+.shl-initials {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  background: #1877f2;
+  color: #ffffff;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.shl-name { font-size: 18px; font-weight: 600; line-height: 1.35; max-width: 300px; }
+.shl-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+  color: #64748b;
+}
+.shl--dark .shl-label, .shl--dark .shl-powered { color: #94a3b8; }
+.shl-cursor {
+  display: inline-block;
+  width: 7px;
+  height: 13px;
+  background: #ffa726;
+  animation: shl-blink 1.1s steps(1) infinite;
+}
+@keyframes shl-blink {
+  0%, 49% { opacity: 1; }
+  50%, 100% { opacity: 0; }
+}
+.shl-powered {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+  font-size: 11px;
+  color: #64748b;
+}
+.shl-powered strong { color: #1877f2; font-weight: 600; }
+.shl--dark .shl-powered strong { color: #5aa2ff; }
+
+.sh-house { display: inline-block; flex-shrink: 0; }
+.sh-house--animated .sh-px {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: sh-build 2.4s ease-out infinite both;
+}
+@keyframes sh-build {
+  0% { opacity: 0; transform: scale(0); }
+  8% { opacity: 1; transform: scale(1.2); }
+  12% { transform: scale(1); }
+  82% { opacity: 1; transform: scale(1); }
+  94%, 100% { opacity: 0; transform: scale(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shl-ring rect { animation: none; opacity: 1; }
+  .shl-cursor { animation: none; }
+  .sh-house--animated .sh-px { animation: none; opacity: 1; transform: none; }
+}

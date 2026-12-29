@@ -8,7 +8,8 @@ import { Checkbox } from "./ui/checkbox";
 import { Card, CardContent, CardHeader } from "./ui/card";
 import { Alert, AlertDescription } from "./ui/alert";
 import ForgotPasswordModal from "./ForgotPasswordModal";
-import logoImage from 'figma:asset/8846fe07339637756c6807ce3f8a4a3c9f7dbf3e.png';
+import { rememberedBrand } from "../lib/api/branding";
+import { PoweredBy, SchoolBadge } from "./brand/SchoolBrand";
 import { User as UserType } from "../App";
 import { errorMessage } from "../lib/api/client";
 import { OrgOption, SignInResult, chooseOrganisation, signInWithPassword, verifyTwoStepCode } from "../lib/api/auth";
@@ -20,6 +21,8 @@ interface LoginFormProps {
 }
 
 export default function LoginForm({ onLogin, dummyUsers = [] }: LoginFormProps) {
+  // The school last used on this device leads; SkoolHaus is the fallback
+  const [school] = useState(() => rememberedBrand());
   const [showPassword, setShowPassword] = useState(false);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -110,14 +113,17 @@ export default function LoginForm({ onLogin, dummyUsers = [] }: LoginFormProps) 
                   }}
                   className="flex justify-center mb-6"
                 >
-                  <motion.img 
-                    src={logoImage} 
-                    alt="ClassHive Logo" 
-                    className="h-24 w-auto animate-logo-bubble-pop animate-logo-gentle-glow"
-                    style={{ background: 'transparent' }}
+                  <motion.div
+                    className="animate-logo-bubble-pop animate-logo-gentle-glow"
                     whileHover={{ scale: 1.1 }}
                     transition={{ type: "spring", stiffness: 400 }}
-                  />
+                  >
+                    {school ? (
+                      <SchoolBadge name={school.name} logo={school.logo} size={96} rounded="xl" />
+                    ) : (
+                      <img src="/brand/skoolhaus-icon.svg" alt="SkoolHaus" className="h-24 w-24" style={{ imageRendering: "pixelated" }} />
+                    )}
+                  </motion.div>
                 </motion.div>
 
                 {/* Main Heading with beautiful typography */}
@@ -127,7 +133,7 @@ export default function LoginForm({ onLogin, dummyUsers = [] }: LoginFormProps) 
                   transition={{ duration: 0.5, delay: 0.7 }}
                   className="text-3xl font-semibold text-gray-900 mb-3"
                 >
-                  Welcome to ClassHive
+                  {school ? `Welcome to ${school.name}` : "Welcome to SkoolHaus"}
                 </motion.h1>
 
                 {/* Tagline with beautiful typography */}
@@ -181,7 +187,7 @@ export default function LoginForm({ onLogin, dummyUsers = [] }: LoginFormProps) 
                         placeholder="Enter your email or phone number"
                         value={username}
                         onChange={(e) => setUsername(e.target.value)}
-                        className="pl-10 h-12 rounded-xl border-2 border-gray-200 focus:border-classhive-blue focus:ring-classhive-blue/20 focus:shadow-lg transition-all duration-300 bg-white/80"
+                        className="pl-10 h-12 rounded-xl border-2 border-gray-200 focus:border-skoolhaus-blue focus:ring-skoolhaus-blue/20 focus:shadow-lg transition-all duration-300 bg-white/80"
                         required
                       />
                     </div>
@@ -208,7 +214,7 @@ export default function LoginForm({ onLogin, dummyUsers = [] }: LoginFormProps) 
                         placeholder="Enter your password"
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
-                        className="pl-10 pr-10 h-12 rounded-xl border-2 border-gray-200 focus:border-classhive-blue focus:ring-classhive-blue/20 focus:shadow-lg transition-all duration-300 bg-white/80"
+                        className="pl-10 pr-10 h-12 rounded-xl border-2 border-gray-200 focus:border-skoolhaus-blue focus:ring-skoolhaus-blue/20 focus:shadow-lg transition-all duration-300 bg-white/80"
                         required
                       />
                       <button
@@ -237,7 +243,7 @@ export default function LoginForm({ onLogin, dummyUsers = [] }: LoginFormProps) 
                         id="remember"
                         checked={rememberMe}
                         onCheckedChange={setRememberMe}
-                        className="border-gray-300 data-[state=checked]:bg-classhive-blue data-[state=checked]:border-classhive-blue"
+                        className="border-gray-300 data-[state=checked]:bg-skoolhaus-blue data-[state=checked]:border-skoolhaus-blue"
                       />
                       <Label 
                         htmlFor="remember" 
@@ -250,7 +256,7 @@ export default function LoginForm({ onLogin, dummyUsers = [] }: LoginFormProps) 
                     <motion.button
                       type="button"
                       onClick={() => setShowForgotModal(true)}
-                      className="text-sm text-classhive-blue hover:text-classhive-navy transition-colors font-medium"
+                      className="text-sm text-skoolhaus-blue hover:text-skoolhaus-navy transition-colors font-medium"
                       whileHover={{ scale: 1.05 }}
                       whileTap={{ scale: 0.95 }}
                     >
@@ -283,7 +289,7 @@ export default function LoginForm({ onLogin, dummyUsers = [] }: LoginFormProps) 
                         placeholder="Enter the 6-digit code"
                         value={code}
                         onChange={(e) => setCode(e.target.value)}
-                        className="pl-10 h-12 rounded-xl border-2 border-gray-200 focus:border-classhive-blue focus:ring-classhive-blue/20 focus:shadow-lg transition-all duration-300 bg-white/80"
+                        className="pl-10 h-12 rounded-xl border-2 border-gray-200 focus:border-skoolhaus-blue focus:ring-skoolhaus-blue/20 focus:shadow-lg transition-all duration-300 bg-white/80"
                         required
                         autoFocus
                       />
@@ -307,7 +313,7 @@ export default function LoginForm({ onLogin, dummyUsers = [] }: LoginFormProps) 
                         type="button"
                         disabled={loading}
                         onClick={() => handleChooseOrg(o.account_id)}
-                        className="w-full h-12 px-4 text-left rounded-xl border-2 border-gray-200 hover:border-classhive-blue transition-all duration-300 bg-white/80 text-gray-900 font-medium"
+                        className="w-full h-12 px-4 text-left rounded-xl border-2 border-gray-200 hover:border-skoolhaus-blue transition-all duration-300 bg-white/80 text-gray-900 font-medium"
                       >
                         {o.org_name?.en || Object.values(o.org_name || {})[0] || "Organisation"}
                       </button>
@@ -330,7 +336,7 @@ export default function LoginForm({ onLogin, dummyUsers = [] }: LoginFormProps) 
                       <Button
                         type="submit"
                         disabled={loading}
-                        className="w-full h-12 rounded-xl bg-gradient-to-r from-classhive-blue to-classhive-green hover:from-blue-600 hover:to-green-600 text-white font-semibold shadow-lg hover:shadow-xl transition-all duration-300 overflow-hidden relative group"
+                        className="w-full h-12 rounded-xl bg-gradient-to-r from-skoolhaus-blue to-skoolhaus-green hover:from-blue-600 hover:to-green-600 text-white font-semibold shadow-lg hover:shadow-xl transition-all duration-300 overflow-hidden relative group"
                       >
                         {/* Ripple effect */}
                         <motion.div
@@ -377,7 +383,7 @@ export default function LoginForm({ onLogin, dummyUsers = [] }: LoginFormProps) 
                     Don't have an account?{" "}
                     <motion.a
                       href="#"
-                      className="text-classhive-blue hover:text-classhive-navy transition-colors font-medium"
+                      className="text-skoolhaus-blue hover:text-skoolhaus-navy transition-colors font-medium"
                       whileHover={{ scale: 1.05 }}
                       whileTap={{ scale: 0.95 }}
                     >
@@ -385,6 +391,9 @@ export default function LoginForm({ onLogin, dummyUsers = [] }: LoginFormProps) 
                     </motion.a>
                   </p>
                 </motion.div>
+                <div className="flex justify-center mt-6">
+                  <PoweredBy height={12} />
+                </div>
               </CardContent>
             </Card>
           </motion.div>

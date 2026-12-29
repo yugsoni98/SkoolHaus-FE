@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
+import { DataLoader } from "./LoadingScreen";
 import { motion } from "motion/react";
 import { Bell, CheckCircle2, Megaphone } from "lucide-react";
 import { Button } from "./ui/button";
@@ -32,7 +33,7 @@ export default function NoticeInbox() {
     setOpen(open === n.id ? null : n.id);
     if (!n.read_at) {
       setNotices((list) => list.map((x) => (x.id === n.id ? { ...x, read_at: new Date().toISOString() } : x)));
-      window.dispatchEvent(new Event("classhive:notices-changed"));
+      window.dispatchEvent(new Event("skoolhaus:notices-changed"));
       await markNoticeRead(n.id).catch(() => undefined);
     }
   };
@@ -41,7 +42,7 @@ export default function NoticeInbox() {
     try {
       await acknowledgeNotice(n.id);
       setNotices((list) => list.map((x) => (x.id === n.id ? { ...x, acked_at: new Date().toISOString(), read_at: x.read_at || new Date().toISOString() } : x)));
-      window.dispatchEvent(new Event("classhive:notices-changed"));
+      window.dispatchEvent(new Event("skoolhaus:notices-changed"));
       toast.success("Thanks, the school can see you've read it");
     } catch (e) {
       toast.error(errorMessage(e));
@@ -74,7 +75,7 @@ export default function NoticeInbox() {
       <div className="space-y-3">
         {notices.map((n, i) => (
           <motion.div key={n.id} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.03 }}>
-            <Card onClick={() => openNotice(n)} className={`cursor-pointer border-gray-200 hover:shadow-md transition-shadow ${!n.read_at ? "bg-classhive-light-blue/30" : ""}`}>
+            <Card onClick={() => openNotice(n)} className={`cursor-pointer border-gray-200 hover:shadow-md transition-shadow ${!n.read_at ? "bg-skoolhaus-light-blue/30" : ""}`}>
               <CardContent className="p-5">
                 <div className="flex items-start gap-4">
                   <div className="w-10 h-10 rounded-xl bg-blue-50 flex items-center justify-center flex-shrink-0">
@@ -96,12 +97,13 @@ export default function NoticeInbox() {
                       </div>
                     )}
                   </div>
-                  {!n.read_at && <div className="w-2 h-2 bg-classhive-blue rounded-full flex-shrink-0 mt-2" />}
+                  {!n.read_at && <div className="w-2 h-2 bg-skoolhaus-blue rounded-full flex-shrink-0 mt-2" />}
                 </div>
               </CardContent>
             </Card>
           </motion.div>
         ))}
+        {loading && <DataLoader label="Loading notices" />}
         {!loading && !notices.length && (
           <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-12 text-center text-gray-600">No notices yet.</div>
         )}
