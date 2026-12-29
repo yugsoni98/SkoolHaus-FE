@@ -1,5 +1,5 @@
 /** Fees: heads, structures, invoices, payments, concessions and reports. Amounts are in paise. */
-import { api, getSchoolId } from "./client";
+import { api, getSchoolId, listAll } from "./client";
 
 export type HeadKind = "tuition" | "admission" | "development" | "transport" | "exam" | "activity" | "hostel" | "other";
 
@@ -172,8 +172,21 @@ export function generateInvoices(yearId: string, dryRun: boolean): Promise<{ dry
   return api.post("/fees/invoices/generate", undefined, { query: { year_id: yearId, dry_run: dryRun } });
 }
 
-export async function listInvoices(q: { status?: string; overdue?: boolean } = {}): Promise<Invoice[]> {
-  return items(await api.get("/fees/invoices", { school_id: school(), ...q }));
+/** Every invoice that matches, page by page, with no cap on how many. */
+export function listInvoices(q: { status?: string; overdue?: boolean; student_id?: string } = {}): Promise<Invoice[]> {
+  return listAll<Invoice>("/fees/invoices", { school_id: school(), ...q }, Infinity);
+}
+
+export interface StudentTotal { student_id: string; billed: number; paid: number; due: number }
+
+/** Billed, paid and due for every student, added up by the server. */
+export async function studentTotals(): Promise<StudentTotal[]> {
+  return items(await api.get("/fees/student-totals", { school_id: school() }));
+}
+
+/** What was billed each month (by due date), "2026-04" style months. */
+export async function dueByMonth(start: string, end: string): Promise<{ month: string; billed: number }[]> {
+  return items(await api.get("/fees/due-by-month", { school_id: school(), start, end }));
 }
 
 export function studentAccount(studentId: string): Promise<Account> {
@@ -184,8 +197,8 @@ export function collectPayment(body: { student_id: string; amount: number; metho
   return api.post("/fees/payments", body);
 }
 
-export async function listPayments(q: { on?: string; status?: string } = {}): Promise<Payment[]> {
-  return items(await api.get("/fees/payments", { school_id: school(), ...q }));
+export function listPayments(q: { on?: string; status?: string; start?: string; end?: string; method?: string } = {}): Promise<Payment[]> {
+  return listAll<Payment>("/fees/payments", { school_id: school(), ...q }, Infinity);
 }
 
 export function clearCheque(id: string): Promise<Payment> {
@@ -284,9 +297,10 @@ export async function monthlyTrend(months = 6): Promise<{ month: string; collect
   const now = new Date();
   const first = new Date(now.getFullYear(), now.getMonth() - (months - 1), 1);
   const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-  const [col, invoices] = await Promise.all([
+  const last = new Date(now.getFullYear(), now.getMonth() + 1, 0);
+  const [col, billed] = await Promise.all([
     report("collection", { start: iso(first), end: iso(now) }),
-    listInvoices().catch(() => [] as Invoice[]),
+    dueByMonth(iso(first), iso(last)).catch(() => [] as { month: string; billed: number }[]),
   ]);
   const key = (d: Date) => `${d.getFullYear()}-${d.getMonth()}`;
   const got = new Map<string, number>();
@@ -297,10 +311,9 @@ export async function monthlyTrend(months = 6): Promise<{ month: string; collect
     got.set(key(d), (got.get(key(d)) || 0) + parseFloat(r[net] || "0") * 100);
   }
   const due = new Map<string, number>();
-  for (const inv of invoices) {
-    if (inv.status === "cancelled") continue;
-    const d = new Date(inv.due_on);
-    due.set(key(d), (due.get(key(d)) || 0) + inv.gross - inv.concession);
+  for (const b of billed) {
+    const [y, m] = b.month.split("-").map(Number);
+    due.set(`${y}-${m - 1}`, b.billed);
   }
   const out = [];
   for (let i = 0; i < months; i++) {
@@ -314,3 +327,140 @@ export async function monthlyTrend(months = 6): Promise<{ month: string; collect
   return out;
 }
 
+
+// Refunds -----------------------------------------------------------------------------------
+
+export interface Refund {
+  id: string;
+  payment_id: string;
+  amount: number;
+  reason: string;
+  method: string;
+  status: "pending" | "done" | "failed" | string;
+  receipt_number: string | null;
+  student_id: string | null;
+}
+
+export function refundPayment(paymentId: string, amount: number, reason: string): Promise<Refund> {
+  return api.post(`/fees/payments/${paymentId}/refund`, { amount, reason });
+}
+
+export function listRefunds(): Promise<Refund[]> {
+  return listAll<Refund>("/fees/refunds", { school_id: school() }, Infinity);
+}
+
+// Bank statement matching ---------------------------------------------------------------------
+
+export interface StatementLine {
+  row: number;
+  on: string;
+  text: string;
+  ref: string;
+  amount: number;
+  result: "matched" | "likely" | "unmatched";
+  payment: Pick<Payment, "id" | "receipt_number" | "student_id" | "method" | "amount" | "received_on" | "reference" | "status"> | null;
+  can_clear: boolean;
+}
+
+export interface StatementMatch {
+  from: string;
+  to: string;
+  credits: number;
+  money_in: number;
+  debits: number;
+  matched: number;
+  likely: number;
+  unmatched: number;
+  lines: StatementLine[];
+  receipts_not_in_statement: StatementLine["payment"][];
+}
+
+/** Sends the bank's CSV statement; the server pairs its lines with receipts and changes nothing. */
+export function matchBankStatement(file: Blob): Promise<StatementMatch> {
+  return api.post("/fees/bank-statement/match", file, { query: { school_id: school() }, headers: { "Content-Type": "text/csv" } });
+}
+
+// Gateway reconciliation ----------------------------------------------------------------------
+
+export interface ReconIssue {
+  id: string;
+  kind: string;
+  on_date: string;
+  payment_id: string | null;
+  gateway_order_id: string | null;
+  detail: Record<string, unknown>;
+  resolved: boolean;
+  resolution: string | null;
+}
+
+export function runReconcile(on: string): Promise<Record<string, unknown>> {
+  return api.post("/fees/reconcile", undefined, { query: { school_id: school(), on } });
+}
+
+export function listReconIssues(openOnly = true): Promise<ReconIssue[]> {
+  return listAll<ReconIssue>("/fees/recon-issues", { school_id: school(), open_only: openOnly }, Infinity);
+}
+
+export function resolveReconIssue(id: string, resolution: string): Promise<ReconIssue> {
+  return api.post(`/fees/recon-issues/${id}/resolve`, { resolution });
+}
+
+// Year end ------------------------------------------------------------------------------------
+
+export interface CarryForward { dry_run: boolean; invoices: number; students: number; amount: number; already_carried: number }
+
+export function carryForward(fromYearId: string, toYearId: string, dryRun: boolean): Promise<CarryForward> {
+  return api.post(`/fees/years/${fromYearId}/carry-forward`, undefined, { query: { to_year_id: toYearId, dry_run: dryRun } });
+}
+
+export async function rteClaim(yearId: string): Promise<{ header: string[]; rows: string[][]; csv: string }> {
+  const res = await api.get<Response>("/fees/reports/rte-claim", { year_id: yearId }, { raw: true });
+  const csv = (await res.text()).replace(/^\ufeff/, "");
+  const [header = [], ...rows] = parseCsv(csv);
+  return { header, rows, csv };
+}
+
+// Online payments and AutoPay -------------------------------------------------------------------
+
+export interface GatewayAccount { id: string; provider: string; key_id: string; active: boolean; [k: string]: unknown }
+
+export async function gatewayAccounts(): Promise<GatewayAccount[]> {
+  return items(await api.get("/fees/gateway-account", { school_id: school() }));
+}
+
+export function saveGatewayAccount(body: { provider: "fake" | "razorpay"; key_id: string; key_secret: string; webhook_secret: string }): Promise<GatewayAccount & { webhook_path: string }> {
+  return api.put("/fees/gateway-account", { school_id: school(), ...body });
+}
+
+export interface Mandate {
+  id: string;
+  student_id: string;
+  provider: string;
+  max_amount: number;
+  charge_day: number;
+  whole_family: boolean;
+  status: "pending" | "active" | "cancelled" | string;
+  test_mode: boolean;
+  next_notice: { on: string; amount: number } | null;
+  last_charged_on: string | null;
+  last_result: string | null;
+}
+
+export function listMandates(): Promise<Mandate[]> {
+  return listAll<Mandate>("/fees/mandates", { school_id: school() }, Infinity);
+}
+
+export function cancelMandate(id: string): Promise<Mandate> {
+  return api.post(`/fees/mandates/${id}/cancel`);
+}
+
+export interface AutopayRun {
+  on: string;
+  dry_run: boolean;
+  notices: { mandate_id: string; student_id: string; amount: number; on: string }[];
+  charges: { mandate_id: string; student_id: string; amount: number; result: string }[];
+}
+
+export function runAutopay(on: string, dryRun: boolean): Promise<AutopayRun> {
+  return api.post("/fees/autopay/run", undefined, { query: { school_id: school(), on, dry_run: dryRun } });
+}

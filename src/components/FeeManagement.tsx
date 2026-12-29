@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from "react";
 import { motion } from "motion/react";
 import {
   DollarSign, Search, Receipt, Download, Plus, CheckCircle2, AlertTriangle, Wallet, Settings2,
-  Percent, FileText, Trash2, Phone, Clock, XCircle,
+  Percent, FileText, Trash2, Phone, Clock, XCircle, RotateCcw,
 } from "lucide-react";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
@@ -26,6 +26,8 @@ import {
 import { listStudents, type StudentRow } from "../lib/api/people";
 import { activeYear, listClasses, text, type SchoolClass, type Year } from "../lib/api/academic";
 import { errorMessage } from "../lib/api/client";
+import { canDo } from "../lib/api/session";
+import { RefundDialog, RefundsPanel, BankPanel, YearEndPanel, OnlinePanel } from "./FeeAccounts";
 
 interface FeeManagementProps {
   sub_modules?: { id: number; name: string }[];
@@ -122,6 +124,10 @@ function StudentPicker({ onPick, placeholder }: { onPick: (s: StudentRow) => voi
 export default function FeeManagement({ sub_modules = [] }: FeeManagementProps) {
   const canManage = sub_modules.some((s) => s.name.startsWith("Add"));
   const [tab, setTab] = useState("collect");
+  const canRefund = canDo("fees.payment.refund");
+  const canSeeAll = canDo("fees.invoice.read", true);
+  const canYearEnd = canDo("fees.invoice.generate", true) || canDo("fees.report.read", true);
+  const [refunding, setRefunding] = useState<Payment | null>(null);
   const [year, setYear] = useState<Year | null>(null);
   const [classes, setClasses] = useState<SchoolClass[]>([]);
 
@@ -494,6 +500,10 @@ export default function FeeManagement({ sub_modules = [] }: FeeManagementProps) 
           <TabsTrigger value="dues">Dues</TabsTrigger>
           <TabsTrigger value="concessions">Concessions</TabsTrigger>
           {canManage && <TabsTrigger value="setup">Fee Setup</TabsTrigger>}
+          {canSeeAll && <TabsTrigger value="refunds">Refunds</TabsTrigger>}
+          {canSeeAll && <TabsTrigger value="bank">Bank Match</TabsTrigger>}
+          {canYearEnd && <TabsTrigger value="yearend">Year End</TabsTrigger>}
+          {canSeeAll && <TabsTrigger value="online">Online & AutoPay</TabsTrigger>}
         </TabsList>
 
         {/* Collect ---------------------------------------------------------------------- */}
@@ -565,6 +575,12 @@ export default function FeeManagement({ sub_modules = [] }: FeeManagementProps) 
                         </div>
                         <div className="flex items-center gap-3">
                           <span className="font-semibold text-gray-900">{rupees(p.amount)}</span>
+                          {p.refunded > 0 && <span className="text-xs text-red-600">{rupees(p.refunded)} refunded</span>}
+                          {canRefund && p.status === "cleared" && p.amount > p.refunded && (
+                            <Button variant="ghost" size="sm" onClick={() => setRefunding(p)} className="h-8 px-2 flex items-center gap-1 text-gray-600 hover:text-red-600">
+                              <RotateCcw className="w-4 h-4" />Refund
+                            </Button>
+                          )}
                           <Button variant="ghost" size="sm" onClick={() => downloadReceipt(p).catch((e) => toast.error(errorMessage(e)))} className="h-8 px-2">
                             <Download className="w-4 h-4" />
                           </Button>
@@ -832,6 +848,10 @@ export default function FeeManagement({ sub_modules = [] }: FeeManagementProps) 
             )}
           </TabsContent>
         )}
+        {canSeeAll && <TabsContent value="refunds">{tab === "refunds" && <RefundsPanel />}</TabsContent>}
+        {canSeeAll && <TabsContent value="bank">{tab === "bank" && <BankPanel />}</TabsContent>}
+        {canYearEnd && <TabsContent value="yearend">{tab === "yearend" && <YearEndPanel />}</TabsContent>}
+        {canSeeAll && <TabsContent value="online">{tab === "online" && <OnlinePanel />}</TabsContent>}
       </Tabs>
 
       {/* Collect payment -------------------------------------------------------------------- */}
@@ -1174,6 +1194,7 @@ export default function FeeManagement({ sub_modules = [] }: FeeManagementProps) 
           </div>
         </DialogContent>
       </Dialog>
+      <RefundDialog payment={refunding} onClose={() => setRefunding(null)} onDone={() => { if (student) loadAccount(student); loadToday(); }} />
     </div>
   );
 }

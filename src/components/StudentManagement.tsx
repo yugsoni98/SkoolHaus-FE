@@ -2,7 +2,8 @@ import { useState, useRef, useEffect, useCallback } from "react";
 import { listStudents, studentGuardians, importStudents, IMPORT_SAMPLE } from "../lib/api/people";
 import { listYears, listClasses, activeYear, text } from "../lib/api/academic";
 import { errorMessage } from "../lib/api/client";
-import { listInvoices } from "../lib/api/fees";
+import { studentTotals } from "../lib/api/fees";
+import { canDo } from "../lib/api/session";
 import { studentSummary } from "../lib/api/attendance";
 import { motion, AnimatePresence } from "motion/react";
 import { 
@@ -119,16 +120,9 @@ export default function StudentManagement({ onBack }: StudentManagementProps) {
         };
       });
       // Fee totals per student, when the fees module is on
-      const invoices = await listInvoices().catch(() => []);
+      const totals = canDo("fees.invoice.read", true) ? await studentTotals().catch(() => []) : [];
       const fee = new Map<string, { total: number; paid: number; pending: number }>();
-      for (const inv of invoices) {
-        if (inv.status === 'cancelled') continue;
-        const f = fee.get(inv.student_id) || { total: 0, paid: 0, pending: 0 };
-        f.total += (inv.gross - inv.concession + inv.late_fee) / 100;
-        f.paid += inv.paid / 100;
-        f.pending += inv.due / 100;
-        fee.set(inv.student_id, f);
-      }
+      for (const t of totals) fee.set(t.student_id, { total: t.billed / 100, paid: t.paid / 100, pending: t.due / 100 });
       for (const m of mapped) m.fees = fee.get(m.id) || m.fees;
       setStudents(mapped);
       setClassNames(Array.from(new Set(mapped.map((m) => m.class).filter(Boolean))));

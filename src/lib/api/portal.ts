@@ -88,6 +88,41 @@ export function startOnlinePayment(studentId: string, amount?: number): Promise<
   return api.post("/me/fees/orders", { student_id: studentId, ...(amount ? { amount } : {}) }, ME);
 }
 
+/** Test mode only: finishes checkout as if the parent paid in their UPI app. */
+export function payInTest(orderId: string): Promise<{ status: string }> {
+  return api.post(`/me/fees/orders/${orderId}/test-pay`, undefined, ME);
+}
+
+export interface MyMandate {
+  id: string;
+  student_id: string;
+  provider: string;
+  max_amount: number;
+  charge_day: number;
+  whole_family: boolean;
+  status: "pending" | "active" | "cancelled" | string;
+  test_mode: boolean;
+  next_notice: { on: string; amount: number } | null;
+  last_charged_on: string | null;
+  last_result: string | null;
+}
+
+export async function myMandates(): Promise<MyMandate[]> {
+  return (await api.get<{ items: MyMandate[] }>("/me/fees/mandates", undefined, ME)).items || [];
+}
+
+export function setUpAutopay(body: { student_id: string; max_amount: number; charge_day: number; whole_family?: boolean }): Promise<MyMandate> {
+  return api.post("/me/fees/mandates", body, ME);
+}
+
+export function approveAutopayInTest(id: string): Promise<MyMandate> {
+  return api.post(`/me/fees/mandates/${id}/test-approve`, undefined, ME);
+}
+
+export function cancelAutopay(id: string): Promise<MyMandate> {
+  return api.post(`/me/fees/mandates/${id}/cancel`, undefined, ME);
+}
+
 export async function downloadMyReceipt(p: Pick<Payment, "id" | "receipt_number">): Promise<void> {
   const res = await api.get<Response>(`/me/fees/payments/${p.id}/receipt.pdf`, undefined, { ...ME, raw: true });
   save(await res.blob(), `${p.receipt_number.replace(/\//g, "-")}.pdf`);
