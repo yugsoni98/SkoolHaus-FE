@@ -71,12 +71,121 @@ function items<T>(r: { items: T[] } | T[]): T[] {
   return Array.isArray(r) ? r : r.items || [];
 }
 
-export function getSheet(sectionId: string, on: string): Promise<Sheet> {
-  return api.get(`/attendance/sections/${sectionId}/sheet`, { on });
+export function getSheet(sectionId: string, on: string, period = 0): Promise<Sheet> {
+  return api.get(`/attendance/sections/${sectionId}/sheet`, { on, period });
 }
 
-export function saveSheet(sectionId: string, body: { date: string; version: number; marks: { student_id: string; mark: Mark; note?: string | null }[] }): Promise<{ version: number; counts: Record<Mark, number>; students: number }> {
+export function saveSheet(sectionId: string, body: { date: string; version: number; period?: number; marks: { student_id: string; mark: Mark; note?: string | null }[] }): Promise<{ version: number; counts: Record<Mark, number>; students: number }> {
   return api.put(`/attendance/sections/${sectionId}/sheet`, { period: 0, ...body });
+}
+
+export interface AttendanceSetup { mode: "daily" | "period"; periods_per_day: number; minimum_percent: number; edit_window_hours: number }
+
+/** How this school takes attendance: once a day, or each period. */
+export function attendanceSetup(): Promise<AttendanceSetup> {
+  return api.get("/attendance/setup", { school_id: school() });
+}
+
+// Offline marking -------------------------------------------------------------------------------
+
+export interface QueuedSheet {
+  client_id: string;
+  section_id: string;
+  section_name: string;
+  date: string;
+  period: number;
+  version: number;
+  marks: { student_id: string; mark: Mark }[];
+}
+
+const QUEUE = "skoolhaus.attendance.queue";
+
+export function queuedSheets(): QueuedSheet[] {
+  try {
+    const all = JSON.parse(localStorage.getItem(QUEUE) || "[]") as QueuedSheet[];
+    return Array.isArray(all) ? all : [];
+  } catch {
+    return [];
+  }
+}
+
+function keepQueue(list: QueuedSheet[]): void {
+  if (list.length) localStorage.setItem(QUEUE, JSON.stringify(list));
+  else localStorage.removeItem(QUEUE);
+}
+
+/** Keeps a register on this device to send later; a newer one for the same class, day and
+ * period replaces the older. */
+export function queueSheet(s: Omit<QueuedSheet, "client_id">): void {
+  const list = queuedSheets().filter((q) => !(q.section_id === s.section_id && q.date === s.date && q.period === s.period));
+  list.push({ ...s, client_id: `${s.section_id}:${s.date}:${s.period}:${Date.now()}` });
+  keepQueue(list);
+}
+
+/** True when the failure means the server couldn't be reached, not that it said no. */
+export function isOffline(e: unknown): boolean {
+  return (typeof navigator !== "undefined" && navigator.onLine === false) || e instanceof TypeError;
+}
+
+/** Sends the registers kept on this device. Saved and refused ones leave the queue; the
+ * refused come back so the teacher can look again. */
+export async function sendQueued(): Promise<{ saved: number; conflicts: QueuedSheet[]; failed: QueuedSheet[] }> {
+  const list = queuedSheets();
+  if (!list.length) return { saved: 0, conflicts: [], failed: [] };
+  const r = await api.post<{ results: { client_id: string; status: string; code?: string }[] }>("/attendance/sync", {
+    sheets: list.slice(0, 50).map(({ section_name: _n, ...rest }) => rest),
+  });
+  const by = new Map(r.results.map((x) => [x.client_id, x]));
+  const conflicts = list.filter((q) => by.get(q.client_id)?.status === "conflict");
+  const failed = list.filter((q) => by.get(q.client_id)?.status === "error");
+  keepQueue(list.filter((q) => !by.has(q.client_id)));
+  return { saved: r.results.filter((x) => x.status === "saved").length, conflicts, failed };
+}
+
+// The month register --------------------------------------------------------------------------
+
+export async function monthRegister(sectionId: string, month: string, format: "xlsx" | "csv"): Promise<Blob> {
+  const res = await api.get<Response>(`/attendance/sections/${sectionId}/register`, { month, format }, { raw: true });
+  return res.blob();
+}
+
+// UDISE+ ------------------------------------------------------------------------------------
+
+export function fillUdiseDays(yearId: string): Promise<{ students: number }> {
+  return api.post(`/attendance/years/${yearId}/udise-days`);
+}
+
+export function udiseExport(yearId: string): Promise<{ rows: number; url: string; expires_in: number }> {
+  return api.post("/people/exports/udise", undefined, { query: { year_id: yearId } });
+}
+
+// Punch machines ------------------------------------------------------------------------------
+
+export interface Device { id: string; school_id: string; serial: string; name: string; allowed_ip: string | null; active: boolean; last_seen: string | null }
+export interface DeviceUser { id: string; pin: string; staff_id: string | null; student_id: string | null; name: string | null }
+
+export async function listDevices(): Promise<Device[]> {
+  return items(await api.get("/attendance/devices", { school_id: school() }));
+}
+
+export function addDevice(body: { serial: string; name: string; allowed_ip?: string | null }): Promise<Device> {
+  return api.post("/attendance/devices", { school_id: school(), ...body });
+}
+
+export function editDevice(id: string, body: { name?: string; allowed_ip?: string | null; active?: boolean }): Promise<Device> {
+  return api.patch(`/attendance/devices/${id}`, body);
+}
+
+export function deviceUsers(): Promise<{ items: DeviceUser[]; unmatched: { pin: string; punches: number; last: string }[] }> {
+  return api.get("/attendance/device-users", { school_id: school() });
+}
+
+export function setDeviceUser(body: { pin: string; staff_id?: string | null; student_id?: string | null }): Promise<unknown> {
+  return api.put("/attendance/device-users", { school_id: school(), ...body });
+}
+
+export function removeDeviceUser(id: string): Promise<unknown> {
+  return api.del(`/attendance/device-users/${id}`);
 }
 
 export async function listLeave(q: { section_id?: string; status?: string } = {}): Promise<Leave[]> {

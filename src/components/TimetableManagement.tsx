@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
 import { motion } from "motion/react";
-import { Clock, Plus, Wand2, Send, Users, BookOpen, UserX, Trash2, Lock, AlertTriangle, Bell } from "lucide-react";
+import { Clock, Plus, Wand2, Send, Users, BookOpen, UserX, Trash2, Lock, AlertTriangle, Bell, Printer, UserCheck } from "lucide-react";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import { Badge } from "./ui/badge";
@@ -13,13 +13,15 @@ import { Label } from "./ui/label";
 import { toast } from "sonner@2.0.3";
 import {
   listBells, createBells, listTimetables, createTimetable, getGrid, putSlot, deleteSlot, generate, publish,
-  listAssignments, assignTeacher, endAssignment, suggest, substitute, listSubstitutions, DAY_NAMES,
+  listAssignments, assignTeacher, endAssignment, suggest, substitute, listSubstitutions, DAY_NAMES, listRooms, type Room,
   type BellSchedule, type BellPeriod, type TimetableRow, type Grid, type Slot, type Assignment, type SuggestPeriod,
   type Substitution,
 } from "../lib/api/timetable";
 import { activeYear, listClasses, listSubjects, getPlan, putPlan, lineIn, text, type SchoolClass, type Year, type Subject, type Plan } from "../lib/api/academic";
 import { listStaff, type StaffMember } from "../lib/api/people";
 import { isoDay } from "../lib/api/attendance";
+import { RoomsPanel } from "./TimetableRooms";
+import { printTable } from "../lib/print";
 import { errorMessage } from "../lib/api/client";
 
 interface TimetableManagementProps {
@@ -69,7 +71,8 @@ export default function TimetableManagement({ sub_modules = [] }: TimetableManag
   const [notes, setNotes] = useState<{ section: string; subject: string; reason: string }[]>([]);
 
   const [cell, setCell] = useState<{ day: number; period: number; slot: Slot | null } | null>(null);
-  const [cellForm, setCellForm] = useState({ subject_id: "", teacher_id: "none" });
+  const [cellForm, setCellForm] = useState({ subject_id: "", teacher_id: "none", room_id: "none" });
+  const [rooms, setRooms] = useState<Room[]>([]);
 
   const [bellOpen, setBellOpen] = useState(false);
   const [bellForm, setBellForm] = useState<{ name: string; days: number[]; periods: BellPeriod[] }>({ name: "Regular day", days: [0, 1, 2, 3, 4, 5], periods: DEFAULT_BELLS });
@@ -108,6 +111,7 @@ export default function TimetableManagement({ sub_modules = [] }: TimetableManag
       setStaff(st as StaffMember[]);
       setBells(bl);
       setTimetables(tts);
+      listRooms().then(setRooms).catch(() => setRooms([]));
       setTtId((prev) => prev || tts.find((t) => t.status === "published")?.id || tts[0]?.id || "");
       const first: any = cl[0];
       if (first) {
@@ -214,7 +218,7 @@ export default function TimetableManagement({ sub_modules = [] }: TimetableManag
   const openCell = (day: number, period: number, slot: Slot | null) => {
     if (!canManage || view !== "section") return;
     setCell({ day, period, slot });
-    setCellForm({ subject_id: slot?.subject_id || "", teacher_id: slot?.teacher_id || "none" });
+    setCellForm({ subject_id: slot?.subject_id || "", teacher_id: slot?.teacher_id || "none", room_id: slot?.room_id || "none" });
   };
 
   const teachersFor = (subjectId: string) => {
@@ -226,7 +230,7 @@ export default function TimetableManagement({ sub_modules = [] }: TimetableManag
   const saveCell = () => run(async () => {
     if (!tt || !cell || !cellForm.subject_id) return;
     if (cell.slot) await deleteSlot(tt.id, { section_id: sectionId, day: cell.day, period: cell.period, subject_id: cell.slot.subject_id });
-    await putSlot(tt.id, { section_id: sectionId, day: cell.day, period: cell.period, subject_id: cellForm.subject_id, teacher_id: cellForm.teacher_id === "none" ? null : cellForm.teacher_id });
+    await putSlot(tt.id, { section_id: sectionId, day: cell.day, period: cell.period, subject_id: cellForm.subject_id, teacher_id: cellForm.teacher_id === "none" ? null : cellForm.teacher_id, room_id: cellForm.room_id === "none" ? null : cellForm.room_id });
     setCell(null);
     await loadGrid();
   }, "Period saved and locked");
@@ -251,6 +255,31 @@ export default function TimetableManagement({ sub_modules = [] }: TimetableManag
     if (accountId !== "none") await assignTeacher({ section_id: secId, account_id: accountId, subject_id: subjectId, kind: "subject_teacher" });
     await loadLoad();
   }, "Teacher updated");
+
+  const setClassTeacher = (secId: string, accountId: string) => run(async () => {
+    const old = assignments.filter((a) => a.section_id === secId && a.kind === "class_teacher");
+    for (const a of old) await endAssignment(a.id, isoDay(new Date()));
+    if (accountId !== "none") await assignTeacher({ section_id: secId, account_id: accountId, kind: "class_teacher" });
+    await loadLoad();
+  }, "Class teacher updated");
+
+  const roomCode = (id: string | null) => (id ? rooms.find((r) => r.id === id)?.code || "" : "");
+
+  const printGrid = () => {
+    if (!grid) return;
+    const who = view === "section"
+      ? allSections.find((x) => x.id === sectionId)?.name || "Class"
+      : staffName(teacherId) || "Teacher";
+    const header = ["Period", "Time", ...grid.days.map((d) => DAY_NAMES[d])];
+    const rows = grid.periods.map((p) => p.break
+      ? [p.break, `${p.start}–${p.end}`, ...grid.days.map(() => "")]
+      : [`Period ${p.n}`, `${p.start}–${p.end}`, ...grid.days.map((d) => grid.slots.filter((x) => x.day === d && x.period === p.n).map((x) => {
+          const other = view === "section" ? staffName(x.teacher_id) : x.section;
+          const room = roomCode(x.room_id);
+          return [subjectName(x.subject_id) || x.subject, other, room].filter(Boolean).join(" · ");
+        }).join(" / "))]);
+    printTable(`Timetable: ${who}`, `${tt?.name || ""}${year ? `, ${year.name}` : ""}`, header, rows, true, 2);
+  };
 
   const assignSub = (p: SuggestPeriod) => run(async () => {
     const who = chosen[p.slot_id];
@@ -316,7 +345,10 @@ export default function TimetableManagement({ sub_modules = [] }: TimetableManag
           {canManage && <TabsTrigger value="load">Teaching Load</TabsTrigger>}
           <TabsTrigger value="subs">Substitutions</TabsTrigger>
           {canManage && <TabsTrigger value="bells">Bell Schedule</TabsTrigger>}
+          {canManage && <TabsTrigger value="rooms">Rooms</TabsTrigger>}
         </TabsList>
+
+        {canManage && <TabsContent value="rooms">{tab === "rooms" && <RoomsPanel onChange={() => listRooms().then(setRooms).catch(() => {})} />}</TabsContent>}
 
         {/* Timetable grid ---------------------------------------------------------------------- */}
         <TabsContent value="timetable">
@@ -364,14 +396,19 @@ export default function TimetableManagement({ sub_modules = [] }: TimetableManag
                     </Select>
                   )}
                 </div>
-                {canManage && tt && (
+                {tt && (
                   <div className="flex gap-2">
-                    {tt.status === "draft" && (
+                    {grid && (
+                      <Button variant="outline" onClick={printGrid} className="flex items-center gap-2 border-gray-200 hover:border-primary hover:text-primary">
+                        <Printer className="w-4 h-4" />Print
+                      </Button>
+                    )}
+                    {canManage && tt.status === "draft" && (
                       <Button variant="outline" disabled={busy} onClick={runGenerate} className="flex items-center gap-2 border-gray-200 hover:border-primary hover:text-primary">
                         <Wand2 className="w-4 h-4" />{busy ? "Working..." : "Generate"}
                       </Button>
                     )}
-                    {tt.status === "draft" && (
+                    {canManage && tt.status === "draft" && (
                       <Button disabled={busy} onClick={runPublish} className="flex items-center gap-2 bg-primary hover:bg-primary/90">
                         <Send className="w-4 h-4" />Publish
                       </Button>
@@ -422,7 +459,7 @@ export default function TimetableManagement({ sub_modules = [] }: TimetableManag
                                   {here.map((s) => (
                                     <div key={s.id}>
                                       <div className="text-sm font-semibold flex items-center gap-1">{subjectName(s.subject_id) || s.subject}{s.locked && <Lock className="w-3 h-3 opacity-60" />}</div>
-                                      <div className="text-xs opacity-80">{view === "section" ? staffName(s.teacher_id) || "No teacher" : s.section}</div>
+                                      <div className="text-xs opacity-80">{view === "section" ? staffName(s.teacher_id) || "No teacher" : s.section}{roomCode(s.room_id) ? ` · ${roomCode(s.room_id)}` : ""}</div>
                                     </div>
                                   ))}
                                   {!first && <div className="text-xs">{view === "section" && canManage ? "+ Add" : "Free"}</div>}
@@ -450,6 +487,28 @@ export default function TimetableManagement({ sub_modules = [] }: TimetableManag
               </Select>
               <Button disabled={busy || !plan} onClick={saveLoad} className="bg-primary hover:bg-primary/90">Save Periods a Week</Button>
             </div>
+            {plan && loadClass && (
+              <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6 mb-6">
+                <h3 className="font-semibold text-gray-900 flex items-center gap-2 mb-4"><UserCheck className="w-4 h-4 text-primary" />Class teachers</h3>
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {sectionsOf(loadClassId).map((s) => {
+                    const current = assignments.find((a) => a.section_id === s.id && a.kind === "class_teacher");
+                    return (
+                      <div key={s.id} className="space-y-2">
+                        <Label className="text-sm font-medium text-gray-700">{className(loadClass)} Section {s.name}</Label>
+                        <Select value={current?.account_id || "none"} onValueChange={(v) => setClassTeacher(s.id, v)}>
+                          <SelectTrigger className="h-11 border-gray-200 focus:border-primary"><SelectValue /></SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="none">No class teacher</SelectItem>
+                            {staff.map((t) => <SelectItem key={t.account_id} value={t.account_id}>{t.name || t.designation}</SelectItem>)}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
             {plan && loadClass && (
               <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-x-auto">
                 <Table>
@@ -631,6 +690,16 @@ export default function TimetableManagement({ sub_modules = [] }: TimetableManag
                 <SelectContent>
                   <SelectItem value="none">No teacher yet</SelectItem>
                   {teachersFor(cellForm.subject_id).map((t) => <SelectItem key={t.account_id} value={t.account_id}>{t.name || t.designation}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-2">
+              <Label className="text-sm font-medium text-gray-700">Room</Label>
+              <Select value={cellForm.room_id} onValueChange={(v) => setCellForm((f) => ({ ...f, room_id: v }))}>
+                <SelectTrigger className="h-11 border-gray-200 focus:border-primary"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">Usual classroom</SelectItem>
+                  {rooms.filter((r) => r.active || r.id === cellForm.room_id).map((r) => <SelectItem key={r.id} value={r.id}>{r.code} · {r.name}</SelectItem>)}
                 </SelectContent>
               </Select>
             </div>
