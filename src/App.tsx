@@ -5,7 +5,10 @@ import AcademicYearSetupWizard from "./components/AcademicYearSetupWizard";
 import UnifiedDashboard from "./components/UnifiedDashboard";
 import { Toaster, toast } from "sonner";
 import AnimatedBackground from "./components/AnimatedBackground";
-import { apiFetch } from "./utils/api";
+import LoadingScreen from "./components/LoadingScreen";
+import { errorMessage, onSignedOut, refreshSession } from "./lib/api/client";
+import { signOut } from "./lib/api/auth";
+import { LegacyUser, loadSession, schoolName, toLegacyUser } from "./lib/api/session";
 
 export interface User {
   username: string;
@@ -16,6 +19,7 @@ export interface User {
   hasAcademicYear?: boolean;
   acadmic_year_flag?: number;
   permissions?: any[];
+  session?: LegacyUser["session"];
 }
 
 export default function App() {
@@ -24,125 +28,67 @@ export default function App() {
   const [showPasswordReset, setShowPasswordReset] = useState(false);
   const [showAcademicYearSetup, setShowAcademicYearSetup] = useState(false);
 
-  // On mount, check localStorage for loginResponse and token
+  const [booting, setBooting] = useState(true);
+
+  const clearUserState = () => {
+    setCurrentUser(null);
+    setIsAuthenticated(false);
+    setShowPasswordReset(false);
+    setShowAcademicYearSetup(false);
+    localStorage.removeItem("loginResponse");
+    localStorage.removeItem("authToken");
+    localStorage.removeItem('institute_name');
+    localStorage.removeItem('institute_logo');
+  };
+
+  // On mount, sign back in from the refresh cookie the backend set at sign-in.
   useEffect(() => {
-    const loginResponse = localStorage.getItem("loginResponse");
-    const authToken = localStorage.getItem("authToken");
-    if (loginResponse && authToken) {
+    let cancelled = false;
+    const stop = onSignedOut(() => clearUserState());
+    (async () => {
       try {
-        const resp = JSON.parse(loginResponse);
-        if (resp && resp.user) {
-          // Persist institute branding for sidebar/header
-          if (typeof resp.institute_name !== 'undefined') {
-            localStorage.setItem('institute_name', String(resp.institute_name ?? ''));
-          }
-          if (typeof resp.institute_logo !== 'undefined') {
-            localStorage.setItem('institute_logo', String(resp.institute_logo ?? ''));
-          }
-          setCurrentUser({
-            ...resp.user,
-            acadmic_year_flag: resp.acadmic_year_flag,
-            permissions: resp.permissions || resp.user.permissions || []
-          });
-          setIsAuthenticated(true);
-          // Show password reset if login_flag is 0
-          if (resp.user.login_flag === 0) {
-            setShowPasswordReset(true);
-          }
-          // Show academic year setup if acadmic_year_flag is 0 and role is 2
-          if (resp.acadmic_year_flag === 0 && resp.user.role === 2) {
-            setShowAcademicYearSetup(true);
-          }
+        if (await refreshSession()) {
+          const user = toLegacyUser(await loadSession());
+          if (!cancelled) handleLogin(user);
         }
-      } catch (e) {
-        // Invalid JSON, clear localStorage
-        localStorage.removeItem("loginResponse");
-        localStorage.removeItem("authToken");
+      } catch {
+        // Not signed in: show the login form.
+      } finally {
+        if (!cancelled) setBooting(false);
       }
-    }
+    })();
+    return () => {
+      cancelled = true;
+      stop();
+    };
   }, []);
 
-
-
-  // Handle login result from API
-  const handleLogin = (loginResult: any) => {
-    console.log("handleLogin called with:", loginResult);
-    if (!loginResult || !loginResult.user) return false;
-    // Save institute branding for use in sidebar/header
-    if (typeof loginResult.institute_name !== 'undefined') {
-      localStorage.setItem('institute_name', String(loginResult.institute_name ?? ''));
-    }
-    if (typeof loginResult.institute_logo !== 'undefined') {
-      localStorage.setItem('institute_logo', String(loginResult.institute_logo ?? ''));
-    }
-    setCurrentUser({
-      ...loginResult.user,
-      acadmic_year_flag: loginResult.acadmic_year_flag,
-      permissions: loginResult.permissions || loginResult.user.permissions || []
-    });
+  // Handle a signed-in user from the login form or the refresh above
+  const handleLogin = (user: LegacyUser) => {
+    if (!user) return false;
+    // School name for the sidebar and header, as before
+    localStorage.setItem('institute_name', schoolName(user.session.school));
+    localStorage.setItem('institute_logo', '');
+    setCurrentUser({ ...user, permissions: user.permissions });
     setIsAuthenticated(true);
-    // Persist login response and token
-    localStorage.setItem("loginResponse", JSON.stringify(loginResult));
-    if (loginResult.token) {
-      localStorage.setItem("authToken", loginResult.token);
-      // Notify listeners that the auth token is now available
-      try {
-        window.dispatchEvent(new Event('auth:token-set'));
-      } catch { }
-    }
-    // Only show password reset if login_flag is 0
-    if (loginResult.user.login_flag === 0) {
-      setShowPasswordReset(true);
-      return true;
-    }
-    // Only show academic year setup if acadmic_year_flag is 0 and role is 2
-    if (loginResult.acadmic_year_flag === 0 && loginResult.user.role === 2) {
+    try {
+      window.dispatchEvent(new Event('auth:token-set'));
+    } catch { }
+    // Set up the academic year first when the school has none and this person can make one
+    if (user.acadmic_year_flag === 0) {
       setShowAcademicYearSetup(true);
       return true;
     }
-    // If both flags are 1 (or either is 1), go directly to dashboard
     setShowPasswordReset(false);
     setShowAcademicYearSetup(false);
     return true;
   };
 
   const handleLogout = () => {
-    console.log("handleLogout called");
-    const BASE_URL = (import.meta as any).env.VITE_API_BASE_URL || "";
-    const token = localStorage.getItem("authToken") || "";
-    const doCleanup = () => {
-      setCurrentUser(null);
-      setIsAuthenticated(false);
-      setShowPasswordReset(false);
-      setShowAcademicYearSetup(false);
-      localStorage.removeItem("loginResponse");
-      localStorage.removeItem("authToken");
-      localStorage.removeItem('institute_name');
-      localStorage.removeItem('institute_logo');
-    };
-    // fire-and-forget logout API if we have config and token
-    if (BASE_URL && token) {
-      apiFetch(`${BASE_URL}/auth/logout`, {
-        method: 'POST',
-        headers: {
-          accept: 'application/json',
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ token }),
-      })
-        .then(async (res) => {
-          let data: any = undefined;
-          try { data = await res.json(); } catch { }
-          if (!res.ok) throw new Error(data?.detail || data?.message || 'Logout failed');
-          toast.success('Logged out successfully');
-        })
-        .catch((e) => {
-          toast.error(e?.message || 'Logout failed');
-        })
-        .finally(() => doCleanup());
-    } else {
-      doCleanup();
-    }
+    signOut()
+      .then(() => toast.success('Logged out successfully'))
+      .catch((e) => toast.error(errorMessage(e, 'Logout failed')))
+      .finally(() => clearUserState());
   };
 
   const handlePasswordReset = () => {
@@ -266,6 +212,11 @@ export default function App() {
         <Toaster position="top-right" />
       </>
     );
+  }
+
+  // Checking the refresh cookie on first load
+  if (booting) {
+    return <LoadingScreen />;
   }
 
   // Show login form with animated background

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { getAccessToken } from "../lib/api/client";
 import type React from "react";
 import { motion } from "motion/react";
 import { CalendarDays, Save, Calendar, School, CheckCircle } from "lucide-react";
@@ -58,7 +59,7 @@ export default function AcademicYearSetupWizard({ currentUser, onAcademicYearCre
     setIsLoading(true);
 
     try {
-      const token = localStorage.getItem("authToken");
+      const token = getAccessToken();
       const response = await fetch(`${baseUrl}/academic_year/add_academic_year`, {
         method: "POST",
         headers: {
