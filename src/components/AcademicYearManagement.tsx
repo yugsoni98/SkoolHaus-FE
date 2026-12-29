@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
+import { DataLoader } from "./LoadingScreen";
 import React from "react";
 import { motion, AnimatePresence } from "motion/react";
 import { 
@@ -345,7 +346,7 @@ export default function AcademicYearManagement({ sub_modules }: AcademicYearMana
       <div className="flex flex-col gap-4">
         <div>
           <h1 className="flex items-center gap-3 mb-2">
-            <div className="w-8 h-8 lg:w-10 lg:h-10 rounded-2xl bg-gradient-to-br from-classhive-orange to-classhive-blue flex items-center justify-center">
+            <div className="w-8 h-8 lg:w-10 lg:h-10 rounded-2xl bg-gradient-to-br from-skoolhaus-orange to-skoolhaus-blue flex items-center justify-center">
               <CalendarDays className="w-4 h-4 lg:w-6 lg:h-6 text-white" />
             </div>
             Academic Year Management
@@ -387,7 +388,7 @@ export default function AcademicYearManagement({ sub_modules }: AcademicYearMana
                 <Button
       onClick={() => setMigrationWizardOpen(true)}
                   size="sm"
-                  className="modern-button bg-gradient-to-r from-classhive-orange to-classhive-blue text-white shadow-lg hover:shadow-xl"
+                  className="modern-button bg-gradient-to-r from-skoolhaus-orange to-skoolhaus-blue text-white shadow-lg hover:shadow-xl"
                 >
                   <Copy className="w-4 h-4 mr-2" />
                   Start Migration
@@ -402,7 +403,7 @@ export default function AcademicYearManagement({ sub_modules }: AcademicYearMana
       {!canView ? (
         <div className="py-16 text-center text-gray-600">You do not have permission to view academic years.</div>
       ) : loadingList && academicYears.length === 0 ? (
-        <div className="py-16 text-center text-gray-500">Loading academic years…</div>
+        <DataLoader label="Loading academic years" className="py-16" />
       ) : (
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 lg:gap-6">
     {paginatedYears.map((year) => (
@@ -440,7 +441,7 @@ export default function AcademicYearManagement({ sub_modules }: AcademicYearMana
       {!searchTerm && getActiveFilterCount() === 0 && canAdd && (
             <Button
               onClick={handleAddYear}
-              className="modern-button bg-gradient-to-r from-classhive-orange to-classhive-blue text-white shadow-lg hover:shadow-xl"
+              className="modern-button bg-gradient-to-r from-skoolhaus-orange to-skoolhaus-blue text-white shadow-lg hover:shadow-xl"
             >
               <Plus className="w-4 h-4 mr-2" />
               Add Academic Year
@@ -504,7 +505,7 @@ export default function AcademicYearManagement({ sub_modules }: AcademicYearMana
         <Button
           onClick={handleAddYear}
           size="lg"
-          className="modern-button w-14 h-14 rounded-full bg-gradient-to-r from-classhive-orange to-classhive-blue hover:from-classhive-orange/90 hover:to-classhive-blue/90 text-white shadow-lg hover:shadow-2xl transition-all duration-300 animate-pulse-glow"
+          className="modern-button w-14 h-14 rounded-full bg-gradient-to-r from-skoolhaus-orange to-skoolhaus-blue hover:from-skoolhaus-orange/90 hover:to-skoolhaus-blue/90 text-white shadow-lg hover:shadow-2xl transition-all duration-300 animate-pulse-glow"
         >
           <Plus className="w-6 h-6" />
         </Button>
@@ -572,7 +573,7 @@ function AcademicYearCard({ academicYear, onEdit, onDelete, onArchive, onStartMi
       whileHover={{ y: -2 }}
       className="w-full"
     >
-      <Card className="hover:shadow-xl transition-all duration-300 overflow-hidden bg-white/80 backdrop-blur-sm border border-gray-200/50 hover:border-classhive-blue/20 hover:shadow-classhive-blue/5 animate-card-glow">
+      <Card className="hover:shadow-xl transition-all duration-300 overflow-hidden bg-white/80 backdrop-blur-sm border border-gray-200/50 hover:border-skoolhaus-blue/20 hover:shadow-skoolhaus-blue/5 animate-card-glow">
         <CardContent className="p-4 lg:p-6">
           {/* Card Header */}
           <div className="flex items-start justify-between gap-3 mb-4">
@@ -594,7 +595,7 @@ function AcademicYearCard({ academicYear, onEdit, onDelete, onArchive, onStartMi
                   {academicYear.status}
                 </Badge>
                 {isCurrentYear() && (
-                  <Badge className="text-xs bg-classhive-light-blue text-classhive-blue hover:bg-classhive-light-blue">
+                  <Badge className="text-xs bg-skoolhaus-light-blue text-skoolhaus-blue hover:bg-skoolhaus-light-blue">
                     Current
                   </Badge>
                 )}
@@ -612,18 +613,18 @@ function AcademicYearCard({ academicYear, onEdit, onDelete, onArchive, onStartMi
                 </button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-48">
-                <DropdownMenuItem onClick={onView} className="text-classhive-blue">
+                <DropdownMenuItem onClick={onView} className="text-skoolhaus-blue">
                   <Eye className="w-4 h-4 mr-2" />
                   View Details
                 </DropdownMenuItem>
                 {canEdit && (
-                  <DropdownMenuItem onClick={onEdit} className="text-classhive-green">
+                  <DropdownMenuItem onClick={onEdit} className="text-skoolhaus-green">
                     <Edit className="w-4 h-4 mr-2" />
                     Edit
                   </DropdownMenuItem>
                 )}
                 {academicYear.status !== 'Archived' && (
-                  <DropdownMenuItem onClick={onStartMigration} className="text-classhive-purple">
+                  <DropdownMenuItem onClick={onStartMigration} className="text-skoolhaus-purple">
                     <Copy className="w-4 h-4 mr-2" />
                     Start Migration
                   </DropdownMenuItem>
@@ -803,7 +804,7 @@ function AcademicYearDialog({ open, onOpenChange, academicYear, onSave }: Academ
                   value="Active"
                   checked={formData.status === "Active"}
                   onChange={(e) => setFormData(prev => ({ ...prev, status: e.target.value as AcademicYear['status'] }))}
-                  className="w-4 h-4 text-classhive-blue"
+                  className="w-4 h-4 text-skoolhaus-blue"
                 />
                 <Label htmlFor="status-active" className="text-sm font-normal">Active</Label>
               </div>
@@ -815,7 +816,7 @@ function AcademicYearDialog({ open, onOpenChange, academicYear, onSave }: Academ
                   value="Planned"
                   checked={formData.status === "Planned"}
                   onChange={(e) => setFormData(prev => ({ ...prev, status: e.target.value as AcademicYear['status'] }))}
-                  className="w-4 h-4 text-classhive-blue"
+                  className="w-4 h-4 text-skoolhaus-blue"
                 />
                 <Label htmlFor="status-planned" className="text-sm font-normal">Planned</Label>
               </div>
@@ -827,7 +828,7 @@ function AcademicYearDialog({ open, onOpenChange, academicYear, onSave }: Academ
                   value="Archived"
                   checked={formData.status === "Archived"}
                   onChange={(e) => setFormData(prev => ({ ...prev, status: e.target.value as AcademicYear['status'] }))}
-                  className="w-4 h-4 text-classhive-blue"
+                  className="w-4 h-4 text-skoolhaus-blue"
                 />
                 <Label htmlFor="status-archived" className="text-sm font-normal">Archived</Label>
               </div>
@@ -847,7 +848,7 @@ function AcademicYearDialog({ open, onOpenChange, academicYear, onSave }: Academ
             <X className="w-4 h-4 mr-2" />
             Cancel
           </Button>
-          <Button onClick={handleSubmit} className="bg-gradient-to-r from-classhive-orange to-classhive-blue text-white">
+          <Button onClick={handleSubmit} className="bg-gradient-to-r from-skoolhaus-orange to-skoolhaus-blue text-white">
             <Save className="w-4 h-4 mr-2" />
             {academicYear ? "Update" : "Create"} Academic Year
           </Button>

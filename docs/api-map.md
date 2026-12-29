@@ -85,3 +85,12 @@ reads the codes itself.
 | Results tab | GET /me/results; GET /me/results/{plan}/students/{student}/report-card.pdf |
 | My Day (anyone who teaches) | GET /me/home (teaching), /me/timetable (teaching); POST and GET /me/attendance/staff-leave (GET is B12) |
 | Staff who are parents | "My Children" opens the family home |
+
+## F8: SkoolHaus rebrand, school-first branding
+
+| Spot | Calls |
+|---|---|
+| Header, sidebar, page title, loaders (school name and logo) | GET /me/schools, GET /me/schools/{id}/logo (B13) |
+| Institute dialog, School Logo | PUT /platform/schools/{id}/logo (raw PNG or JPEG body), DELETE /platform/schools/{id}/logo |
+| Sign-in page | No call: the school last used on this device, kept in localStorage skoolhaus.brand |
+| Every call | X-SkoolHaus-Client: web (the backend still reads X-ClassHive-Client) |

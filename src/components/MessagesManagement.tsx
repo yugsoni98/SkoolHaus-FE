@@ -284,7 +284,7 @@ export default function MessagesManagement({ sub_modules = [] }: MessagesManagem
                             <div className="text-sm text-gray-700"><span className="font-semibold">{r.read}</span> of {r.reached} read</div>
                             {r.needs_ack && <div className="text-sm text-gray-700"><span className="font-semibold">{r.acknowledged}</span> acknowledged</div>}
                             <div className="w-40 h-2 bg-gray-100 rounded-full mt-2 overflow-hidden">
-                              <div className="h-full bg-gradient-to-r from-classhive-blue to-classhive-green" style={{ width: `${pct}%` }} />
+                              <div className="h-full bg-gradient-to-r from-skoolhaus-blue to-skoolhaus-green" style={{ width: `${pct}%` }} />
                             </div>
                           </div>
                         )}

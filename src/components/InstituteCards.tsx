@@ -37,6 +37,11 @@ import { Checkbox } from "./ui/checkbox";
 import { Skeleton } from "./ui/skeleton";
 import { errorMessage } from "../lib/api/client";
 import { schoolName } from "../lib/api/session";
+import { logoUrl, mySchools, removeSchoolLogo, uploadSchoolLogo } from "../lib/api/branding";
+import { brandChanged } from "./brand/SchoolBrand";
+
+/** A logo value as an image address: a data or blob address, or older bare base64. */
+const imageSrc = (v: string) => (/^(data:|blob:)/.test(v) ? v : `data:image/png;base64,${v}`);
 import { ModuleInfo, addressText, allModules, createSchool, ensureSchoolContactFields, getSchool, listSchools, schoolModules, switchModule, updateSchool, updateSchoolCustom } from "../lib/api/platform";
 
 
@@ -133,19 +138,21 @@ export default function InstituteCards({ sub_modules }: InstituteCardsProps) {
   const loadInstitutes = async () => {
     try {
       setLoadingInstitutes(true);
-      const schools = await listSchools();
+      const [schools, brands] = await Promise.all([listSchools(), mySchools().catch(() => [])]);
       // Each school's details and the switchable modules it has on
       const institutesData: Institute[] = await Promise.all(schools.map(async (sch) => {
-        const [d, mods] = await Promise.all([
+        const brand = brands.find((b) => b.id === String(sch.id));
+        const [d, mods, logo] = await Promise.all([
           getSchool(sch.id).catch(() => null),
           schoolModules(sch.id).catch(() => [] as ModuleInfo[]),
+          brand ? logoUrl(brand) : Promise.resolve(null),
         ]);
         const custom = (d?.custom || {}) as Record<string, any>;
         return {
           id: String(sch.id),
           code: sch.code,
           name: schoolName(sch),
-          logo: '',
+          logo: logo || '',
           type: 0,
           address: addressText(d?.address),
           phone_number: String(custom.phone ?? ''),
@@ -269,6 +276,19 @@ export default function InstituteCards({ sub_modules }: InstituteCardsProps) {
         if (Object.keys(custom).length) await updateSchoolCustom(id, custom);
         if (keys.length < 4) toast.info("Some contact details couldn't be saved, because adding school fields needs organisation-wide access");
       }
+      // The school's own logo, shown in the app and on receipts and report cards
+      const logoFile = (instituteData as any).logoFile as File | undefined;
+      if (logoFile) {
+        try {
+          await uploadSchoolLogo(id, logoFile);
+          brandChanged();
+        } catch (e) {
+          toast.error(errorMessage(e, "The school was saved, but the logo couldn't be uploaded"));
+        }
+      } else if ((instituteData as any).removeLogo && editingInstitute?.logo) {
+        await removeSchoolLogo(id).catch(() => undefined);
+        brandChanged();
+      }
       toast.success(editingInstitute ? 'Institute updated successfully' : 'Institute added successfully');
       setIsDialogOpen(false);
       await loadInstitutes();
@@ -283,7 +303,7 @@ export default function InstituteCards({ sub_modules }: InstituteCardsProps) {
     <div>
       <div>
         <h1 className="flex items-center gap-3 mb-2">
-          <div className="w-8 h-8 lg:w-10 lg:h-10 rounded-2xl bg-gradient-to-br from-classhive-blue to-classhive-green flex items-center justify-center">
+          <div className="w-8 h-8 lg:w-10 lg:h-10 rounded-2xl bg-gradient-to-br from-skoolhaus-blue to-skoolhaus-green flex items-center justify-center">
             <Building2 className="w-4 h-4 lg:w-6 lg:h-6 text-white" />
           </div>
           Institute Management
@@ -368,7 +388,7 @@ export default function InstituteCards({ sub_modules }: InstituteCardsProps) {
           {!searchTerm && permissions.canAdd && (
             <Button
               onClick={handleAddInstitute}
-              className="bg-gradient-to-r from-classhive-blue to-classhive-green text-white"
+              className="bg-gradient-to-r from-skoolhaus-blue to-skoolhaus-green text-white"
             >
               <Plus className="w-4 h-4 mr-2" />
               Add Institute
@@ -388,7 +408,7 @@ export default function InstituteCards({ sub_modules }: InstituteCardsProps) {
           <Button
             onClick={handleAddInstitute}
             size="lg"
-            className="w-14 h-14 rounded-full bg-gradient-to-r from-classhive-blue to-classhive-green hover:from-classhive-blue/90 hover:to-classhive-green/90 text-white shadow-lg hover:shadow-xl transition-all duration-300 hover:scale-110"
+            className="w-14 h-14 rounded-full bg-gradient-to-r from-skoolhaus-blue to-skoolhaus-green hover:from-skoolhaus-blue/90 hover:to-skoolhaus-green/90 text-white shadow-lg hover:shadow-xl transition-all duration-300 hover:scale-110"
           >
             <Plus className="w-6 h-6" />
           </Button>
@@ -466,7 +486,7 @@ function InstituteCard({ institute, isExpanded, onClick, onEdit, onDelete, showE
                 <div className="flex items-center gap-2 mb-2">
                   {showLogo ? (
                     <img
-                      src={`data:image/png;base64,${institute.logo}`}
+                      src={imageSrc(institute.logo)}
                       alt="Institute Logo"
                       className="w-8 h-8 rounded-full object-cover border border-gray-200"
                       onError={() => setLogoError(true)}
@@ -490,7 +510,7 @@ function InstituteCard({ institute, isExpanded, onClick, onEdit, onDelete, showE
                   {institute.status === 1 ? 'Active' : 'Inactive'}
                 </Badge>
                 {institute.website && (
-                  <div className="mt-2 text-xs text-classhive-blue break-all">
+                  <div className="mt-2 text-xs text-skoolhaus-blue break-all">
                     <a href={institute.website.startsWith('http') ? institute.website : `https://${institute.website}`} target="_blank" rel="noopener noreferrer">
                       {institute.website}
                     </a>
@@ -510,7 +530,7 @@ function InstituteCard({ institute, isExpanded, onClick, onEdit, onDelete, showE
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end" className="w-40">
                     {showEdit && (
-                      <DropdownMenuItem onClick={onEdit} className="text-classhive-blue">
+                      <DropdownMenuItem onClick={onEdit} className="text-skoolhaus-blue">
                         <Edit className="w-4 h-4 mr-2" />
                         Edit
                       </DropdownMenuItem>
@@ -592,7 +612,7 @@ function InstituteCard({ institute, isExpanded, onClick, onEdit, onDelete, showE
                         <Mail className="w-4 h-4 text-gray-400 flex-shrink-0" />
                         <div className="min-w-0">
                           <p className="text-gray-500 text-xs">Email</p>
-                          <p className="text-classhive-blue break-all">{institute.email}</p>
+                          <p className="text-skoolhaus-blue break-all">{institute.email}</p>
                         </div>
                       </div>
                     </div>
@@ -603,7 +623,7 @@ function InstituteCard({ institute, isExpanded, onClick, onEdit, onDelete, showE
                         <span className="text-gray-400">🌐</span>
                         <div>
                           <p className="text-gray-500 text-xs">Website</p>
-                          <a href={institute.website.startsWith('http') ? institute.website : `https://${institute.website}`} target="_blank" rel="noopener noreferrer" className="text-classhive-blue break-all">
+                          <a href={institute.website.startsWith('http') ? institute.website : `https://${institute.website}`} target="_blank" rel="noopener noreferrer" className="text-skoolhaus-blue break-all">
                             {institute.website}
                           </a>
                         </div>
@@ -657,6 +677,8 @@ function InstituteDialog({ open, onOpenChange, institute, onSave }: InstituteDia
     website: "",
     established_year: new Date().getFullYear(),
     logo: "",
+    logoFile: undefined as File | undefined,
+    removeLogo: false,
     modules: [] as string[]
   });
   const [yearPickerOpen, setYearPickerOpen] = useState(false);
@@ -706,6 +728,8 @@ function InstituteDialog({ open, onOpenChange, institute, onSave }: InstituteDia
         website: institute.website || "",
         established_year: institute.established_year || new Date().getFullYear(),
         logo: institute.logo || "",
+        logoFile: undefined,
+        removeLogo: false,
         modules: institute.modules || []
       });
     } else {
@@ -719,6 +743,8 @@ function InstituteDialog({ open, onOpenChange, institute, onSave }: InstituteDia
         website: "",
         established_year: new Date().getFullYear(),
         logo: "",
+        logoFile: undefined,
+        removeLogo: false,
         modules: []
       });
     }
@@ -728,10 +754,19 @@ function InstituteDialog({ open, onOpenChange, institute, onSave }: InstituteDia
   const handleLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (!["image/png", "image/jpeg"].includes(file.type)) {
+      toast.error("Choose a PNG or JPEG image for the logo");
+      e.target.value = "";
+      return;
+    }
+    if (file.size > 1024 * 1024) {
+      toast.error("The logo can be up to 1 MB");
+      e.target.value = "";
+      return;
+    }
     const reader = new FileReader();
     reader.onloadend = () => {
-      const base64 = (reader.result as string).split(',')[1];
-      setFormData(prev => ({ ...prev, logo: base64 }));
+      setFormData(prev => ({ ...prev, logo: reader.result as string, logoFile: file, removeLogo: false }));
     };
     reader.readAsDataURL(file);
   };
@@ -825,7 +860,7 @@ function InstituteDialog({ open, onOpenChange, institute, onSave }: InstituteDia
                             key={year}
                             type="button"
                             className={`text-sm px-2 py-1 rounded border ${formData.established_year === year
-                                ? 'bg-classhive-blue text-white border-classhive-blue'
+                                ? 'bg-skoolhaus-blue text-white border-skoolhaus-blue'
                                 : 'bg-white hover:bg-gray-50 border-gray-200'
                               }`}
                             onClick={() => {
@@ -918,20 +953,25 @@ function InstituteDialog({ open, onOpenChange, institute, onSave }: InstituteDia
               </div>
             </div>
 
-            <Label htmlFor="logo">Logo</Label>
+            <Label htmlFor="logo">School Logo</Label>
+            <p className="text-xs text-gray-500 -mt-1">Shown in the app, on the sign-in page, receipts and report cards. PNG or JPEG, up to 1 MB.</p>
             <Input
               id="logo"
               type="file"
-              accept="image/*"
+              accept="image/png,image/jpeg"
               onChange={handleLogoUpload}
             />
             {formData.logo && (
-              <div className="mt-2">
+              <div className="mt-2 flex items-center gap-3">
                 <img
-                  src={`data:image/png;base64,${formData.logo}`}
-                  alt="Logo Preview"
-                  className="w-16 h-16 rounded border object-cover"
+                  src={imageSrc(formData.logo)}
+                  alt="Logo preview"
+                  className="w-16 h-16 rounded border object-contain bg-white"
                 />
+                <Button type="button" variant="ghost" size="sm" className="text-red-600 hover:text-red-700 hover:bg-red-50"
+                  onClick={() => setFormData(prev => ({ ...prev, logo: "", logoFile: undefined, removeLogo: true }))}>
+                  Remove logo
+                </Button>
               </div>
             )}
 
@@ -953,7 +993,7 @@ function InstituteDialog({ open, onOpenChange, institute, onSave }: InstituteDia
             <X className="w-4 h-4 mr-2" />
             Cancel
           </Button>
-          <Button onClick={handleSubmit} className="bg-gradient-to-r from-classhive-blue to-classhive-green text-white">
+          <Button onClick={handleSubmit} className="bg-gradient-to-r from-skoolhaus-blue to-skoolhaus-green text-white">
             <Save className="w-4 h-4 mr-2" />
             {institute ? "Update" : "Create"} Institute
           </Button>

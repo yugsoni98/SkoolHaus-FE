@@ -287,7 +287,7 @@ export default function RoleManagement({ sub_modules }: RoleManagementProps) {
       <div className="flex flex-col gap-4">
         <div>
           <h1 className="flex items-center gap-3 mb-2">
-            <div className="w-8 h-8 lg:w-10 lg:h-10 rounded-2xl bg-gradient-to-br from-classhive-purple to-classhive-blue flex items-center justify-center">
+            <div className="w-8 h-8 lg:w-10 lg:h-10 rounded-2xl bg-gradient-to-br from-skoolhaus-purple to-skoolhaus-blue flex items-center justify-center">
               <Shield className="w-4 h-4 lg:w-6 lg:h-6 text-white" />
             </div>
             Role Management
@@ -366,7 +366,7 @@ export default function RoleManagement({ sub_modules }: RoleManagementProps) {
                   <div className="flex items-center gap-3">
                     <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${role.isSystem
                       ? 'bg-gradient-to-br from-red-500 to-red-600'
-                      : 'bg-gradient-to-br from-classhive-purple to-classhive-blue'
+                      : 'bg-gradient-to-br from-skoolhaus-purple to-skoolhaus-blue'
                       }`}>
                       <Shield className="w-5 h-5 text-white" />
                     </div>
@@ -437,7 +437,7 @@ export default function RoleManagement({ sub_modules }: RoleManagementProps) {
           {!searchTerm && rolePerms.canAddRole && (
             <Button
               onClick={handleAddRole}
-              className="bg-gradient-to-r from-classhive-purple to-classhive-blue text-white"
+              className="bg-gradient-to-r from-skoolhaus-purple to-skoolhaus-blue text-white"
             >
               <Plus className="w-4 h-4 mr-2" />
               Create Role
@@ -457,7 +457,7 @@ export default function RoleManagement({ sub_modules }: RoleManagementProps) {
           <Button
             onClick={handleAddRole}
             size="lg"
-            className="w-14 h-14 rounded-full bg-gradient-to-r from-classhive-purple to-classhive-blue hover:from-classhive-purple/90 hover:to-classhive-blue/90 text-white shadow-lg hover:shadow-xl transition-all duration-300 hover:scale-110"
+            className="w-14 h-14 rounded-full bg-gradient-to-r from-skoolhaus-purple to-skoolhaus-blue hover:from-skoolhaus-purple/90 hover:to-skoolhaus-blue/90 text-white shadow-lg hover:shadow-xl transition-all duration-300 hover:scale-110"
           >
             <Plus className="w-6 h-6" />
           </Button>
@@ -697,7 +697,7 @@ function RoleDialog({
             <X className="w-4 h-4 mr-2" />
             Cancel
           </Button>
-          <Button onClick={handleSubmit} disabled={savingRole} className="bg-gradient-to-r from-classhive-purple to-classhive-blue text-white disabled:opacity-70">
+          <Button onClick={handleSubmit} disabled={savingRole} className="bg-gradient-to-r from-skoolhaus-purple to-skoolhaus-blue text-white disabled:opacity-70">
             {savingRole ? (
               <Loader2 className="w-4 h-4 mr-2 animate-spin" />
             ) : (

@@ -2046,35 +2046,35 @@
     }
   }
 
-  .border-classhive-blue {
-    border-color: var(--classhive-blue);
+  .border-skoolhaus-blue {
+    border-color: var(--skoolhaus-blue);
   }
 
-  .border-classhive-blue\/20 {
-    border-color: var(--classhive-blue);
+  .border-skoolhaus-blue\/20 {
+    border-color: var(--skoolhaus-blue);
   }
 
   @supports (color: color-mix(in lab, red, red)) {
-    .border-classhive-blue\/20 {
-      border-color: color-mix(in oklab, var(--classhive-blue) 20%, transparent);
+    .border-skoolhaus-blue\/20 {
+      border-color: color-mix(in oklab, var(--skoolhaus-blue) 20%, transparent);
     }
   }
 
-  .border-classhive-green {
-    border-color: var(--classhive-green);
+  .border-skoolhaus-green {
+    border-color: var(--skoolhaus-green);
   }
 
-  .border-classhive-orange {
-    border-color: var(--classhive-orange);
+  .border-skoolhaus-orange {
+    border-color: var(--skoolhaus-orange);
   }
 
-  .border-classhive-purple\/20 {
-    border-color: var(--classhive-purple);
+  .border-skoolhaus-purple\/20 {
+    border-color: var(--skoolhaus-purple);
   }
 
   @supports (color: color-mix(in lab, red, red)) {
-    .border-classhive-purple\/20 {
-      border-color: color-mix(in oklab, var(--classhive-purple) 20%, transparent);
+    .border-skoolhaus-purple\/20 {
+      border-color: color-mix(in oklab, var(--skoolhaus-purple) 20%, transparent);
     }
   }
 
@@ -2210,8 +2210,8 @@
     border-color: var(--color-yellow-200);
   }
 
-  .border-t-classhive-blue {
-    border-top-color: var(--classhive-blue);
+  .border-t-skoolhaus-blue {
+    border-top-color: var(--skoolhaus-blue);
   }
 
   .border-t-transparent {
@@ -2226,8 +2226,8 @@
     border-right-color: var(--color-gray-900);
   }
 
-  .border-l-classhive-blue {
-    border-left-color: var(--classhive-blue);
+  .border-l-skoolhaus-blue {
+    border-left-color: var(--skoolhaus-blue);
   }
 
   .border-l-transparent {
@@ -2300,50 +2300,50 @@
     background-color: var(--card);
   }
 
-  .bg-classhive-blue {
-    background-color: var(--classhive-blue);
+  .bg-skoolhaus-blue {
+    background-color: var(--skoolhaus-blue);
   }
 
-  .bg-classhive-gray {
-    background-color: var(--classhive-gray);
+  .bg-skoolhaus-gray {
+    background-color: var(--skoolhaus-gray);
   }
 
-  .bg-classhive-green {
-    background-color: var(--classhive-green);
+  .bg-skoolhaus-green {
+    background-color: var(--skoolhaus-green);
   }
 
-  .bg-classhive-light-blue {
-    background-color: var(--classhive-light-blue);
+  .bg-skoolhaus-light-blue {
+    background-color: var(--skoolhaus-light-blue);
   }
 
-  .bg-classhive-light-blue\/30 {
-    background-color: var(--classhive-light-blue);
+  .bg-skoolhaus-light-blue\/30 {
+    background-color: var(--skoolhaus-light-blue);
   }
 
   @supports (color: color-mix(in lab, red, red)) {
-    .bg-classhive-light-blue\/30 {
-      background-color: color-mix(in oklab, var(--classhive-light-blue) 30%, transparent);
+    .bg-skoolhaus-light-blue\/30 {
+      background-color: color-mix(in oklab, var(--skoolhaus-light-blue) 30%, transparent);
     }
   }
 
-  .bg-classhive-light-green {
-    background-color: var(--classhive-light-green);
+  .bg-skoolhaus-light-green {
+    background-color: var(--skoolhaus-light-green);
   }
 
-  .bg-classhive-light-orange {
-    background-color: var(--classhive-light-orange);
+  .bg-skoolhaus-light-orange {
+    background-color: var(--skoolhaus-light-orange);
   }
 
-  .bg-classhive-orange {
-    background-color: var(--classhive-orange);
+  .bg-skoolhaus-orange {
+    background-color: var(--skoolhaus-orange);
   }
 
-  .bg-classhive-purple {
-    background-color: var(--classhive-purple);
+  .bg-skoolhaus-purple {
+    background-color: var(--skoolhaus-purple);
   }
 
-  .bg-classhive-yellow {
-    background-color: var(--classhive-yellow);
+  .bg-skoolhaus-yellow {
+    background-color: var(--skoolhaus-yellow);
   }
 
   .bg-destructive {
@@ -2626,61 +2626,61 @@
     --tw-gradient-stops: var(--tw-gradient-via-stops, var(--tw-gradient-position), var(--tw-gradient-from) var(--tw-gradient-from-position), var(--tw-gradient-to) var(--tw-gradient-to-position));
   }
 
-  .from-classhive-blue {
-    --tw-gradient-from: var(--classhive-blue);
+  .from-skoolhaus-blue {
+    --tw-gradient-from: var(--skoolhaus-blue);
     --tw-gradient-stops: var(--tw-gradient-via-stops, var(--tw-gradient-position), var(--tw-gradient-from) var(--tw-gradient-from-position), var(--tw-gradient-to) var(--tw-gradient-to-position));
   }
 
-  .from-classhive-blue\/10 {
-    --tw-gradient-from: var(--classhive-blue);
-    --tw-gradient-stops: var(--tw-gradient-via-stops, var(--tw-gradient-position), var(--tw-gradient-from) var(--tw-gradient-from-position), var(--tw-gradient-to) var(--tw-gradient-to-position));
-  }
-
-  @supports (color: color-mix(in lab, red, red)) {
-    .from-classhive-blue\/10 {
-      --tw-gradient-from: color-mix(in oklab, var(--classhive-blue) 10%, transparent);
-    }
-  }
-
-  .from-classhive-green {
-    --tw-gradient-from: var(--classhive-green);
-    --tw-gradient-stops: var(--tw-gradient-via-stops, var(--tw-gradient-position), var(--tw-gradient-from) var(--tw-gradient-from-position), var(--tw-gradient-to) var(--tw-gradient-to-position));
-  }
-
-  .from-classhive-green\/20 {
-    --tw-gradient-from: var(--classhive-green);
+  .from-skoolhaus-blue\/10 {
+    --tw-gradient-from: var(--skoolhaus-blue);
     --tw-gradient-stops: var(--tw-gradient-via-stops, var(--tw-gradient-position), var(--tw-gradient-from) var(--tw-gradient-from-position), var(--tw-gradient-to) var(--tw-gradient-to-position));
   }
 
   @supports (color: color-mix(in lab, red, red)) {
-    .from-classhive-green\/20 {
-      --tw-gradient-from: color-mix(in oklab, var(--classhive-green) 20%, transparent);
+    .from-skoolhaus-blue\/10 {
+      --tw-gradient-from: color-mix(in oklab, var(--skoolhaus-blue) 10%, transparent);
     }
   }
 
-  .from-classhive-light-blue {
-    --tw-gradient-from: var(--classhive-light-blue);
+  .from-skoolhaus-green {
+    --tw-gradient-from: var(--skoolhaus-green);
     --tw-gradient-stops: var(--tw-gradient-via-stops, var(--tw-gradient-position), var(--tw-gradient-from) var(--tw-gradient-from-position), var(--tw-gradient-to) var(--tw-gradient-to-position));
   }
 
-  .from-classhive-orange {
-    --tw-gradient-from: var(--classhive-orange);
-    --tw-gradient-stops: var(--tw-gradient-via-stops, var(--tw-gradient-position), var(--tw-gradient-from) var(--tw-gradient-from-position), var(--tw-gradient-to) var(--tw-gradient-to-position));
-  }
-
-  .from-classhive-orange\/10 {
-    --tw-gradient-from: var(--classhive-orange);
+  .from-skoolhaus-green\/20 {
+    --tw-gradient-from: var(--skoolhaus-green);
     --tw-gradient-stops: var(--tw-gradient-via-stops, var(--tw-gradient-position), var(--tw-gradient-from) var(--tw-gradient-from-position), var(--tw-gradient-to) var(--tw-gradient-to-position));
   }
 
   @supports (color: color-mix(in lab, red, red)) {
-    .from-classhive-orange\/10 {
-      --tw-gradient-from: color-mix(in oklab, var(--classhive-orange) 10%, transparent);
+    .from-skoolhaus-green\/20 {
+      --tw-gradient-from: color-mix(in oklab, var(--skoolhaus-green) 20%, transparent);
     }
   }
 
-  .from-classhive-purple {
-    --tw-gradient-from: var(--classhive-purple);
+  .from-skoolhaus-light-blue {
+    --tw-gradient-from: var(--skoolhaus-light-blue);
+    --tw-gradient-stops: var(--tw-gradient-via-stops, var(--tw-gradient-position), var(--tw-gradient-from) var(--tw-gradient-from-position), var(--tw-gradient-to) var(--tw-gradient-to-position));
+  }
+
+  .from-skoolhaus-orange {
+    --tw-gradient-from: var(--skoolhaus-orange);
+    --tw-gradient-stops: var(--tw-gradient-via-stops, var(--tw-gradient-position), var(--tw-gradient-from) var(--tw-gradient-from-position), var(--tw-gradient-to) var(--tw-gradient-to-position));
+  }
+
+  .from-skoolhaus-orange\/10 {
+    --tw-gradient-from: var(--skoolhaus-orange);
+    --tw-gradient-stops: var(--tw-gradient-via-stops, var(--tw-gradient-position), var(--tw-gradient-from) var(--tw-gradient-from-position), var(--tw-gradient-to) var(--tw-gradient-to-position));
+  }
+
+  @supports (color: color-mix(in lab, red, red)) {
+    .from-skoolhaus-orange\/10 {
+      --tw-gradient-from: color-mix(in oklab, var(--skoolhaus-orange) 10%, transparent);
+    }
+  }
+
+  .from-skoolhaus-purple {
+    --tw-gradient-from: var(--skoolhaus-purple);
     --tw-gradient-stops: var(--tw-gradient-via-stops, var(--tw-gradient-position), var(--tw-gradient-from) var(--tw-gradient-from-position), var(--tw-gradient-to) var(--tw-gradient-to-position));
   }
 
@@ -2730,56 +2730,56 @@
     --tw-gradient-stops: var(--tw-gradient-via-stops, var(--tw-gradient-position), var(--tw-gradient-from) var(--tw-gradient-from-position), var(--tw-gradient-to) var(--tw-gradient-to-position));
   }
 
-  .to-classhive-blue {
-    --tw-gradient-to: var(--classhive-blue);
+  .to-skoolhaus-blue {
+    --tw-gradient-to: var(--skoolhaus-blue);
     --tw-gradient-stops: var(--tw-gradient-via-stops, var(--tw-gradient-position), var(--tw-gradient-from) var(--tw-gradient-from-position), var(--tw-gradient-to) var(--tw-gradient-to-position));
   }
 
-  .to-classhive-blue\/10 {
-    --tw-gradient-to: var(--classhive-blue);
-    --tw-gradient-stops: var(--tw-gradient-via-stops, var(--tw-gradient-position), var(--tw-gradient-from) var(--tw-gradient-from-position), var(--tw-gradient-to) var(--tw-gradient-to-position));
-  }
-
-  @supports (color: color-mix(in lab, red, red)) {
-    .to-classhive-blue\/10 {
-      --tw-gradient-to: color-mix(in oklab, var(--classhive-blue) 10%, transparent);
-    }
-  }
-
-  .to-classhive-blue\/20 {
-    --tw-gradient-to: var(--classhive-blue);
+  .to-skoolhaus-blue\/10 {
+    --tw-gradient-to: var(--skoolhaus-blue);
     --tw-gradient-stops: var(--tw-gradient-via-stops, var(--tw-gradient-position), var(--tw-gradient-from) var(--tw-gradient-from-position), var(--tw-gradient-to) var(--tw-gradient-to-position));
   }
 
   @supports (color: color-mix(in lab, red, red)) {
-    .to-classhive-blue\/20 {
-      --tw-gradient-to: color-mix(in oklab, var(--classhive-blue) 20%, transparent);
+    .to-skoolhaus-blue\/10 {
+      --tw-gradient-to: color-mix(in oklab, var(--skoolhaus-blue) 10%, transparent);
     }
   }
 
-  .to-classhive-green {
-    --tw-gradient-to: var(--classhive-green);
-    --tw-gradient-stops: var(--tw-gradient-via-stops, var(--tw-gradient-position), var(--tw-gradient-from) var(--tw-gradient-from-position), var(--tw-gradient-to) var(--tw-gradient-to-position));
-  }
-
-  .to-classhive-green\/10 {
-    --tw-gradient-to: var(--classhive-green);
+  .to-skoolhaus-blue\/20 {
+    --tw-gradient-to: var(--skoolhaus-blue);
     --tw-gradient-stops: var(--tw-gradient-via-stops, var(--tw-gradient-position), var(--tw-gradient-from) var(--tw-gradient-from-position), var(--tw-gradient-to) var(--tw-gradient-to-position));
   }
 
   @supports (color: color-mix(in lab, red, red)) {
-    .to-classhive-green\/10 {
-      --tw-gradient-to: color-mix(in oklab, var(--classhive-green) 10%, transparent);
+    .to-skoolhaus-blue\/20 {
+      --tw-gradient-to: color-mix(in oklab, var(--skoolhaus-blue) 20%, transparent);
     }
   }
 
-  .to-classhive-light-green {
-    --tw-gradient-to: var(--classhive-light-green);
+  .to-skoolhaus-green {
+    --tw-gradient-to: var(--skoolhaus-green);
     --tw-gradient-stops: var(--tw-gradient-via-stops, var(--tw-gradient-position), var(--tw-gradient-from) var(--tw-gradient-from-position), var(--tw-gradient-to) var(--tw-gradient-to-position));
   }
 
-  .to-classhive-light-orange {
-    --tw-gradient-to: var(--classhive-light-orange);
+  .to-skoolhaus-green\/10 {
+    --tw-gradient-to: var(--skoolhaus-green);
+    --tw-gradient-stops: var(--tw-gradient-via-stops, var(--tw-gradient-position), var(--tw-gradient-from) var(--tw-gradient-from-position), var(--tw-gradient-to) var(--tw-gradient-to-position));
+  }
+
+  @supports (color: color-mix(in lab, red, red)) {
+    .to-skoolhaus-green\/10 {
+      --tw-gradient-to: color-mix(in oklab, var(--skoolhaus-green) 10%, transparent);
+    }
+  }
+
+  .to-skoolhaus-light-green {
+    --tw-gradient-to: var(--skoolhaus-light-green);
+    --tw-gradient-stops: var(--tw-gradient-via-stops, var(--tw-gradient-position), var(--tw-gradient-from) var(--tw-gradient-from-position), var(--tw-gradient-to) var(--tw-gradient-to-position));
+  }
+
+  .to-skoolhaus-light-orange {
+    --tw-gradient-to: var(--skoolhaus-light-orange);
     --tw-gradient-stops: var(--tw-gradient-via-stops, var(--tw-gradient-position), var(--tw-gradient-from) var(--tw-gradient-from-position), var(--tw-gradient-to) var(--tw-gradient-to-position));
   }
 
@@ -2819,8 +2819,8 @@
     --tw-gradient-stops: var(--tw-gradient-via-stops, var(--tw-gradient-position), var(--tw-gradient-from) var(--tw-gradient-from-position), var(--tw-gradient-to) var(--tw-gradient-to-position));
   }
 
-  .fill-classhive-blue {
-    fill: var(--classhive-blue);
+  .fill-skoolhaus-blue {
+    fill: var(--skoolhaus-blue);
   }
 
   .fill-current {
@@ -3179,48 +3179,48 @@
     color: var(--card-foreground);
   }
 
-  .text-classhive-blue {
-    color: var(--classhive-blue);
+  .text-skoolhaus-blue {
+    color: var(--skoolhaus-blue);
   }
 
-  .text-classhive-blue\/20 {
-    color: var(--classhive-blue);
-  }
-
-  @supports (color: color-mix(in lab, red, red)) {
-    .text-classhive-blue\/20 {
-      color: color-mix(in oklab, var(--classhive-blue) 20%, transparent);
-    }
-  }
-
-  .text-classhive-dark-gray {
-    color: var(--classhive-dark-gray);
-  }
-
-  .text-classhive-green {
-    color: var(--classhive-green);
-  }
-
-  .text-classhive-green\/20 {
-    color: var(--classhive-green);
+  .text-skoolhaus-blue\/20 {
+    color: var(--skoolhaus-blue);
   }
 
   @supports (color: color-mix(in lab, red, red)) {
-    .text-classhive-green\/20 {
-      color: color-mix(in oklab, var(--classhive-green) 20%, transparent);
+    .text-skoolhaus-blue\/20 {
+      color: color-mix(in oklab, var(--skoolhaus-blue) 20%, transparent);
     }
   }
 
-  .text-classhive-navy {
-    color: var(--classhive-navy);
+  .text-skoolhaus-dark-gray {
+    color: var(--skoolhaus-dark-gray);
   }
 
-  .text-classhive-orange {
-    color: var(--classhive-orange);
+  .text-skoolhaus-green {
+    color: var(--skoolhaus-green);
   }
 
-  .text-classhive-purple {
-    color: var(--classhive-purple);
+  .text-skoolhaus-green\/20 {
+    color: var(--skoolhaus-green);
+  }
+
+  @supports (color: color-mix(in lab, red, red)) {
+    .text-skoolhaus-green\/20 {
+      color: color-mix(in oklab, var(--skoolhaus-green) 20%, transparent);
+    }
+  }
+
+  .text-skoolhaus-navy {
+    color: var(--skoolhaus-navy);
+  }
+
+  .text-skoolhaus-orange {
+    color: var(--skoolhaus-orange);
+  }
+
+  .text-skoolhaus-purple {
+    color: var(--skoolhaus-purple);
   }
 
   .text-current {
@@ -4046,13 +4046,13 @@
   }
 
   @media (hover: hover) {
-    .hover\:border-classhive-blue\/20:hover {
-      border-color: var(--classhive-blue);
+    .hover\:border-skoolhaus-blue\/20:hover {
+      border-color: var(--skoolhaus-blue);
     }
 
     @supports (color: color-mix(in lab, red, red)) {
-      .hover\:border-classhive-blue\/20:hover {
-        border-color: color-mix(in oklab, var(--classhive-blue) 20%, transparent);
+      .hover\:border-skoolhaus-blue\/20:hover {
+        border-color: color-mix(in oklab, var(--skoolhaus-blue) 20%, transparent);
       }
     }
   }
@@ -4088,31 +4088,31 @@
   }
 
   @media (hover: hover) {
-    .hover\:bg-classhive-blue:hover {
-      background-color: var(--classhive-blue);
+    .hover\:bg-skoolhaus-blue:hover {
+      background-color: var(--skoolhaus-blue);
     }
   }
 
   @media (hover: hover) {
-    .hover\:bg-classhive-gray:hover {
-      background-color: var(--classhive-gray);
+    .hover\:bg-skoolhaus-gray:hover {
+      background-color: var(--skoolhaus-gray);
     }
   }
 
   @media (hover: hover) {
-    .hover\:bg-classhive-light-blue:hover {
-      background-color: var(--classhive-light-blue);
+    .hover\:bg-skoolhaus-light-blue:hover {
+      background-color: var(--skoolhaus-light-blue);
     }
   }
 
   @media (hover: hover) {
-    .hover\:bg-classhive-light-blue\/50:hover {
-      background-color: var(--classhive-light-blue);
+    .hover\:bg-skoolhaus-light-blue\/50:hover {
+      background-color: var(--skoolhaus-light-blue);
     }
 
     @supports (color: color-mix(in lab, red, red)) {
-      .hover\:bg-classhive-light-blue\/50:hover {
-        background-color: color-mix(in oklab, var(--classhive-light-blue) 50%, transparent);
+      .hover\:bg-skoolhaus-light-blue\/50:hover {
+        background-color: color-mix(in oklab, var(--skoolhaus-light-blue) 50%, transparent);
       }
     }
   }
@@ -4293,106 +4293,106 @@
   }
 
   @media (hover: hover) {
-    .hover\:from-classhive-blue:hover {
-      --tw-gradient-from: var(--classhive-blue);
+    .hover\:from-skoolhaus-blue:hover {
+      --tw-gradient-from: var(--skoolhaus-blue);
       --tw-gradient-stops: var(--tw-gradient-via-stops, var(--tw-gradient-position), var(--tw-gradient-from) var(--tw-gradient-from-position), var(--tw-gradient-to) var(--tw-gradient-to-position));
     }
   }
 
   @media (hover: hover) {
-    .hover\:from-classhive-blue\/90:hover {
-      --tw-gradient-from: var(--classhive-blue);
+    .hover\:from-skoolhaus-blue\/90:hover {
+      --tw-gradient-from: var(--skoolhaus-blue);
       --tw-gradient-stops: var(--tw-gradient-via-stops, var(--tw-gradient-position), var(--tw-gradient-from) var(--tw-gradient-from-position), var(--tw-gradient-to) var(--tw-gradient-to-position));
     }
 
     @supports (color: color-mix(in lab, red, red)) {
-      .hover\:from-classhive-blue\/90:hover {
-        --tw-gradient-from: color-mix(in oklab, var(--classhive-blue) 90%, transparent);
+      .hover\:from-skoolhaus-blue\/90:hover {
+        --tw-gradient-from: color-mix(in oklab, var(--skoolhaus-blue) 90%, transparent);
       }
     }
   }
 
   @media (hover: hover) {
-    .hover\:from-classhive-light-blue\/80:hover {
-      --tw-gradient-from: var(--classhive-light-blue);
+    .hover\:from-skoolhaus-light-blue\/80:hover {
+      --tw-gradient-from: var(--skoolhaus-light-blue);
       --tw-gradient-stops: var(--tw-gradient-via-stops, var(--tw-gradient-position), var(--tw-gradient-from) var(--tw-gradient-from-position), var(--tw-gradient-to) var(--tw-gradient-to-position));
     }
 
     @supports (color: color-mix(in lab, red, red)) {
-      .hover\:from-classhive-light-blue\/80:hover {
-        --tw-gradient-from: color-mix(in oklab, var(--classhive-light-blue) 80%, transparent);
+      .hover\:from-skoolhaus-light-blue\/80:hover {
+        --tw-gradient-from: color-mix(in oklab, var(--skoolhaus-light-blue) 80%, transparent);
       }
     }
   }
 
   @media (hover: hover) {
-    .hover\:from-classhive-orange\/90:hover {
-      --tw-gradient-from: var(--classhive-orange);
+    .hover\:from-skoolhaus-orange\/90:hover {
+      --tw-gradient-from: var(--skoolhaus-orange);
       --tw-gradient-stops: var(--tw-gradient-via-stops, var(--tw-gradient-position), var(--tw-gradient-from) var(--tw-gradient-from-position), var(--tw-gradient-to) var(--tw-gradient-to-position));
     }
 
     @supports (color: color-mix(in lab, red, red)) {
-      .hover\:from-classhive-orange\/90:hover {
-        --tw-gradient-from: color-mix(in oklab, var(--classhive-orange) 90%, transparent);
+      .hover\:from-skoolhaus-orange\/90:hover {
+        --tw-gradient-from: color-mix(in oklab, var(--skoolhaus-orange) 90%, transparent);
       }
     }
   }
 
   @media (hover: hover) {
-    .hover\:from-classhive-purple\/90:hover {
-      --tw-gradient-from: var(--classhive-purple);
+    .hover\:from-skoolhaus-purple\/90:hover {
+      --tw-gradient-from: var(--skoolhaus-purple);
       --tw-gradient-stops: var(--tw-gradient-via-stops, var(--tw-gradient-position), var(--tw-gradient-from) var(--tw-gradient-from-position), var(--tw-gradient-to) var(--tw-gradient-to-position));
     }
 
     @supports (color: color-mix(in lab, red, red)) {
-      .hover\:from-classhive-purple\/90:hover {
-        --tw-gradient-from: color-mix(in oklab, var(--classhive-purple) 90%, transparent);
+      .hover\:from-skoolhaus-purple\/90:hover {
+        --tw-gradient-from: color-mix(in oklab, var(--skoolhaus-purple) 90%, transparent);
       }
     }
   }
 
   @media (hover: hover) {
-    .hover\:to-classhive-blue\/90:hover {
-      --tw-gradient-to: var(--classhive-blue);
+    .hover\:to-skoolhaus-blue\/90:hover {
+      --tw-gradient-to: var(--skoolhaus-blue);
       --tw-gradient-stops: var(--tw-gradient-via-stops, var(--tw-gradient-position), var(--tw-gradient-from) var(--tw-gradient-from-position), var(--tw-gradient-to) var(--tw-gradient-to-position));
     }
 
     @supports (color: color-mix(in lab, red, red)) {
-      .hover\:to-classhive-blue\/90:hover {
-        --tw-gradient-to: color-mix(in oklab, var(--classhive-blue) 90%, transparent);
+      .hover\:to-skoolhaus-blue\/90:hover {
+        --tw-gradient-to: color-mix(in oklab, var(--skoolhaus-blue) 90%, transparent);
       }
     }
   }
 
   @media (hover: hover) {
-    .hover\:to-classhive-green:hover {
-      --tw-gradient-to: var(--classhive-green);
+    .hover\:to-skoolhaus-green:hover {
+      --tw-gradient-to: var(--skoolhaus-green);
       --tw-gradient-stops: var(--tw-gradient-via-stops, var(--tw-gradient-position), var(--tw-gradient-from) var(--tw-gradient-from-position), var(--tw-gradient-to) var(--tw-gradient-to-position));
     }
   }
 
   @media (hover: hover) {
-    .hover\:to-classhive-green\/90:hover {
-      --tw-gradient-to: var(--classhive-green);
+    .hover\:to-skoolhaus-green\/90:hover {
+      --tw-gradient-to: var(--skoolhaus-green);
       --tw-gradient-stops: var(--tw-gradient-via-stops, var(--tw-gradient-position), var(--tw-gradient-from) var(--tw-gradient-from-position), var(--tw-gradient-to) var(--tw-gradient-to-position));
     }
 
     @supports (color: color-mix(in lab, red, red)) {
-      .hover\:to-classhive-green\/90:hover {
-        --tw-gradient-to: color-mix(in oklab, var(--classhive-green) 90%, transparent);
+      .hover\:to-skoolhaus-green\/90:hover {
+        --tw-gradient-to: color-mix(in oklab, var(--skoolhaus-green) 90%, transparent);
       }
     }
   }
 
   @media (hover: hover) {
-    .hover\:to-classhive-light-green\/80:hover {
-      --tw-gradient-to: var(--classhive-light-green);
+    .hover\:to-skoolhaus-light-green\/80:hover {
+      --tw-gradient-to: var(--skoolhaus-light-green);
       --tw-gradient-stops: var(--tw-gradient-via-stops, var(--tw-gradient-position), var(--tw-gradient-from) var(--tw-gradient-from-position), var(--tw-gradient-to) var(--tw-gradient-to-position));
     }
 
     @supports (color: color-mix(in lab, red, red)) {
-      .hover\:to-classhive-light-green\/80:hover {
-        --tw-gradient-to: color-mix(in oklab, var(--classhive-light-green) 80%, transparent);
+      .hover\:to-skoolhaus-light-green\/80:hover {
+        --tw-gradient-to: color-mix(in oklab, var(--skoolhaus-light-green) 80%, transparent);
       }
     }
   }
@@ -4411,20 +4411,20 @@
   }
 
   @media (hover: hover) {
-    .hover\:text-classhive-blue\/80:hover {
-      color: var(--classhive-blue);
+    .hover\:text-skoolhaus-blue\/80:hover {
+      color: var(--skoolhaus-blue);
     }
 
     @supports (color: color-mix(in lab, red, red)) {
-      .hover\:text-classhive-blue\/80:hover {
-        color: color-mix(in oklab, var(--classhive-blue) 80%, transparent);
+      .hover\:text-skoolhaus-blue\/80:hover {
+        color: color-mix(in oklab, var(--skoolhaus-blue) 80%, transparent);
       }
     }
   }
 
   @media (hover: hover) {
-    .hover\:text-classhive-navy:hover {
-      color: var(--classhive-navy);
+    .hover\:text-skoolhaus-navy:hover {
+      color: var(--skoolhaus-navy);
     }
   }
 
@@ -4550,13 +4550,13 @@
   }
 
   @media (hover: hover) {
-    .hover\:shadow-classhive-blue\/5:hover {
-      --tw-shadow-color: var(--classhive-blue);
+    .hover\:shadow-skoolhaus-blue\/5:hover {
+      --tw-shadow-color: var(--skoolhaus-blue);
     }
 
     @supports (color: color-mix(in lab, red, red)) {
-      .hover\:shadow-classhive-blue\/5:hover {
-        --tw-shadow-color: color-mix(in oklab, color-mix(in oklab, var(--classhive-blue) 5%, transparent) var(--tw-shadow-alpha), transparent);
+      .hover\:shadow-skoolhaus-blue\/5:hover {
+        --tw-shadow-color: color-mix(in oklab, color-mix(in oklab, var(--skoolhaus-blue) 5%, transparent) var(--tw-shadow-alpha), transparent);
       }
     }
   }
@@ -4578,8 +4578,8 @@
     z-index: 10;
   }
 
-  .focus\:border-classhive-blue:focus {
-    border-color: var(--classhive-blue);
+  .focus\:border-skoolhaus-blue:focus {
+    border-color: var(--skoolhaus-blue);
   }
 
   .focus\:border-primary:focus {
@@ -4630,13 +4630,13 @@
     box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
   }
 
-  .focus\:ring-classhive-blue\/20:focus {
-    --tw-ring-color: var(--classhive-blue);
+  .focus\:ring-skoolhaus-blue\/20:focus {
+    --tw-ring-color: var(--skoolhaus-blue);
   }
 
   @supports (color: color-mix(in lab, red, red)) {
-    .focus\:ring-classhive-blue\/20:focus {
-      --tw-ring-color: color-mix(in oklab, var(--classhive-blue) 20%, transparent);
+    .focus\:ring-skoolhaus-blue\/20:focus {
+      --tw-ring-color: color-mix(in oklab, var(--skoolhaus-blue) 20%, transparent);
     }
   }
 
@@ -5196,16 +5196,16 @@
     translate: var(--tw-translate-x) var(--tw-translate-y);
   }
 
-  .data-\[state\=checked\]\:border-classhive-blue[data-state="checked"] {
-    border-color: var(--classhive-blue);
+  .data-\[state\=checked\]\:border-skoolhaus-blue[data-state="checked"] {
+    border-color: var(--skoolhaus-blue);
   }
 
   .data-\[state\=checked\]\:border-primary[data-state="checked"] {
     border-color: var(--primary);
   }
 
-  .data-\[state\=checked\]\:bg-classhive-blue[data-state="checked"] {
-    background-color: var(--classhive-blue);
+  .data-\[state\=checked\]\:bg-skoolhaus-blue[data-state="checked"] {
+    background-color: var(--skoolhaus-blue);
   }
 
   .data-\[state\=checked\]\:bg-primary[data-state="checked"] {
@@ -6438,18 +6438,18 @@
   --sidebar-accent-foreground: #374151;
   --sidebar-border: #e2e8f0;
   --sidebar-ring: #1877f2;
-  --classhive-orange: #ffa726;
-  --classhive-blue: #1877f2;
-  --classhive-green: #10b981;
-  --classhive-navy: #1e40af;
-  --classhive-purple: #8b5cf6;
-  --classhive-light-orange: #ffe0b2;
-  --classhive-light-blue: #dbeafe;
-  --classhive-light-green: #d1fae5;
-  --classhive-light-purple: #ede9fe;
-  --classhive-yellow: #fef3c7;
-  --classhive-gray: #f8fafc;
-  --classhive-dark-gray: #64748b;
+  --skoolhaus-orange: #ffa726;
+  --skoolhaus-blue: #1877f2;
+  --skoolhaus-green: #10b981;
+  --skoolhaus-navy: #1e40af;
+  --skoolhaus-purple: #8b5cf6;
+  --skoolhaus-light-orange: #ffe0b2;
+  --skoolhaus-light-blue: #dbeafe;
+  --skoolhaus-light-green: #d1fae5;
+  --skoolhaus-light-purple: #ede9fe;
+  --skoolhaus-yellow: #fef3c7;
+  --skoolhaus-gray: #f8fafc;
+  --skoolhaus-dark-gray: #64748b;
 }
 
 .dark {

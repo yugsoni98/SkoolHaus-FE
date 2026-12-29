@@ -1,9 +1,9 @@
 /**
- * One client for the ClassHive API (/api/v1).
+ * One client for the SkoolHaus API (/api/v1).
  *
  * - The access token lives in memory only. The refresh token is an HttpOnly cookie that the
  *   browser sends to /api/v1/auth, so a page reload signs back in with refreshSession().
- * - Every call sends X-ClassHive-Client: web, which the backend needs for refresh and logout.
+ * - Every call sends X-SkoolHaus-Client: web, which the backend needs for refresh and logout.
  * - X-School-Id tells the backend which school the user is working in. It is remembered
  *   between visits and can be turned off for a single call with { school: false }.
  * - On a 401 the client refreshes once and repeats the call; if that fails it signs out.
@@ -49,7 +49,7 @@ export interface RequestOptions {
   signal?: AbortSignal;
 }
 
-const SCHOOL_KEY = "classhive.schoolId";
+const SCHOOL_KEY = "skoolhaus.schoolId";
 
 let accessToken: string | null = null;
 let accessExpiresAt = 0;
@@ -73,6 +73,12 @@ export function getAccessToken(): string | null {
 
 export function getSchoolId(): string | null {
   try {
+    // Carry over the school picked before the app was renamed
+    const old = localStorage.getItem("classhive.schoolId");
+    if (old) {
+      if (!localStorage.getItem(SCHOOL_KEY)) localStorage.setItem(SCHOOL_KEY, old);
+      localStorage.removeItem("classhive.schoolId");
+    }
     return localStorage.getItem(SCHOOL_KEY);
   } catch {
     return null;
@@ -87,7 +93,7 @@ export function setSchoolId(id: string | null): void {
     /* storage may be off in private windows */
   }
   try {
-    window.dispatchEvent(new CustomEvent("classhive:school-changed", { detail: id }));
+    window.dispatchEvent(new CustomEvent("skoolhaus:school-changed", { detail: id }));
   } catch {
     /* no window in tests */
   }
@@ -144,7 +150,7 @@ export function refreshSession(): Promise<boolean> {
         const res = await fetch(buildUrl("/auth/refresh"), {
           method: "POST",
           credentials: "include",
-          headers: { Accept: "application/json", "X-ClassHive-Client": "web" },
+          headers: { Accept: "application/json", "X-SkoolHaus-Client": "web" },
         });
         if (!res.ok) {
           setAccessToken(null);
@@ -182,7 +188,7 @@ function isBodyInit(body: unknown): body is BodyInit {
 async function send(path: string, opts: RequestOptions): Promise<Response> {
   const headers = new Headers(opts.headers || {});
   headers.set("Accept", headers.get("Accept") || "application/json");
-  headers.set("X-ClassHive-Client", "web");
+  headers.set("X-SkoolHaus-Client", "web");
   if (opts.auth !== false && accessToken) headers.set("Authorization", `Bearer ${accessToken}`);
   const school = opts.school === undefined ? getSchoolId() : opts.school;
   if (school) headers.set("X-School-Id", school);

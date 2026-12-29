@@ -72,7 +72,7 @@ export default function SuccessAnimation({
                 }
               }}
             >
-              <element.icon className="w-8 h-8 text-classhive-blue" />
+              <element.icon className="w-8 h-8 text-skoolhaus-blue" />
             </motion.div>
           ))}
         </div>
@@ -81,7 +81,7 @@ export default function SuccessAnimation({
         <div className="relative z-10">
           {/* Success icon with animated checkmark */}
           <motion.div
-            className="w-20 h-20 mx-auto mb-6 bg-gradient-to-br from-classhive-green to-classhive-blue rounded-full flex items-center justify-center relative"
+            className="w-20 h-20 mx-auto mb-6 bg-gradient-to-br from-skoolhaus-green to-skoolhaus-blue rounded-full flex items-center justify-center relative"
             initial={{ scale: 0 }}
             animate={{ scale: 1 }}
             transition={{ 
@@ -106,7 +106,7 @@ export default function SuccessAnimation({
 
             {/* Ripple effect */}
             <motion.div
-              className="absolute inset-0 rounded-full border-4 border-classhive-green"
+              className="absolute inset-0 rounded-full border-4 border-skoolhaus-green"
               initial={{ scale: 1, opacity: 1 }}
               animate={{ 
                 scale: [1, 1.5, 2], 
@@ -135,9 +135,9 @@ export default function SuccessAnimation({
             </p>
           </motion.div>
 
-          {/* ClassHive logo animation */}
+          {/* SkoolHaus logo animation */}
           <motion.div
-            className="w-12 h-12 mx-auto bg-gradient-to-br from-classhive-orange to-classhive-blue rounded-2xl flex items-center justify-center"
+            className="w-12 h-12 mx-auto bg-gradient-to-br from-skoolhaus-orange to-skoolhaus-blue rounded-2xl flex items-center justify-center"
             initial={{ scale: 0, rotate: -90 }}
             animate={{ 
               scale: 1, 

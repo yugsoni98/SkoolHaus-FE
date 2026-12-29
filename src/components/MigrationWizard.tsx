@@ -291,7 +291,7 @@ export default function MigrationWizard({ baseYearId, academicYears, onClose, on
         <DialogContent className="max-w-4xl max-h-[90vh] p-0 border-0 bg-transparent shadow-none" aria-describedby="migration-wizard-description">
         <div className="bg-white/95 backdrop-blur-xl rounded-3xl shadow-2xl overflow-hidden border border-white/20">
           {/* Header with Progress */}
-          <div className="bg-gradient-to-r from-classhive-orange to-classhive-blue text-white p-6">
+          <div className="bg-gradient-to-r from-skoolhaus-orange to-skoolhaus-blue text-white p-6">
             <DialogHeader>
               <DialogTitle className="text-2xl mb-4 text-white">
                 Academic Year Migration Wizard
@@ -315,7 +315,7 @@ export default function MigrationWizard({ baseYearId, academicYears, onClose, on
                     <div key={step.id} className="flex items-center">
                       <div className={`flex items-center justify-center w-10 h-10 rounded-full border-2 transition-all duration-300 ${
                         currentStep >= step.id 
-                          ? 'bg-white text-classhive-blue border-white' 
+                          ? 'bg-white text-skoolhaus-blue border-white' 
                           : 'border-white/50 text-white/70'
                       }`}>
                         {currentStep > step.id ? (
@@ -409,7 +409,7 @@ export default function MigrationWizard({ baseYearId, academicYears, onClose, on
               <Button 
                 onClick={handleNext}
                 disabled={!validateCurrentStep()}
-                className="modern-button bg-gradient-to-r from-classhive-orange to-classhive-blue text-white shadow-lg hover:shadow-xl"
+                className="modern-button bg-gradient-to-r from-skoolhaus-orange to-skoolhaus-blue text-white shadow-lg hover:shadow-xl"
               >
                 Next
                 <ArrowRight className="w-4 h-4 ml-2" />
@@ -418,7 +418,7 @@ export default function MigrationWizard({ baseYearId, academicYears, onClose, on
               <Button 
                 onClick={handleCreateYear}
                 disabled={isLoading || !validateCurrentStep()}
-                className="modern-button bg-gradient-to-r from-classhive-green to-classhive-blue text-white shadow-lg hover:shadow-xl"
+                className="modern-button bg-gradient-to-r from-skoolhaus-green to-skoolhaus-blue text-white shadow-lg hover:shadow-xl"
               >
                 {isLoading ? (
                   <>
@@ -613,11 +613,11 @@ function Step2ClassesSections({ copyClassesSections, setCopyClassesSections, sel
           <CardContent>
             <div className="space-y-4">
               {selectedClasses.map((cls) => (
-                <Card key={cls.id} className="border-l-4 border-l-classhive-blue">
+                <Card key={cls.id} className="border-l-4 border-l-skoolhaus-blue">
                   <CardContent className="p-4">
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-3">
-                        <School className="w-5 h-5 text-classhive-blue" />
+                        <School className="w-5 h-5 text-skoolhaus-blue" />
                         <div>
                           <h3 className="font-medium">{cls.name}</h3>
                           <p className="text-sm text-gray-500">
@@ -1054,26 +1054,26 @@ function Step6Review({ summary, archivePrevious, setArchivePrevious, newYearData
       <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-4">
         <Card>
           <CardContent className="p-4 text-center">
-            <School className="w-8 h-8 text-classhive-blue mx-auto mb-2" />
-            <p className="text-2xl font-bold text-classhive-blue">{summary.classes}</p>
+            <School className="w-8 h-8 text-skoolhaus-blue mx-auto mb-2" />
+            <p className="text-2xl font-bold text-skoolhaus-blue">{summary.classes}</p>
             <p className="text-sm text-gray-600">Classes</p>
           </CardContent>
         </Card>
 
         <Card>
           <CardContent className="p-4 text-center">
-            <div className="w-8 h-8 bg-classhive-green rounded-full flex items-center justify-center mx-auto mb-2">
+            <div className="w-8 h-8 bg-skoolhaus-green rounded-full flex items-center justify-center mx-auto mb-2">
               <span className="text-white text-sm font-bold">S</span>
             </div>
-            <p className="text-2xl font-bold text-classhive-green">{summary.sections}</p>
+            <p className="text-2xl font-bold text-skoolhaus-green">{summary.sections}</p>
             <p className="text-sm text-gray-600">Sections</p>
           </CardContent>
         </Card>
 
         <Card>
           <CardContent className="p-4 text-center">
-            <Users className="w-8 h-8 text-classhive-purple mx-auto mb-2" />
-            <p className="text-2xl font-bold text-classhive-purple">{summary.students}</p>
+            <Users className="w-8 h-8 text-skoolhaus-purple mx-auto mb-2" />
+            <p className="text-2xl font-bold text-skoolhaus-purple">{summary.students}</p>
             <p className="text-sm text-gray-600">Students</p>
           </CardContent>
         </Card>
@@ -1104,8 +1104,8 @@ function Step6Review({ summary, archivePrevious, setArchivePrevious, newYearData
 
         <Card>
           <CardContent className="p-4 text-center">
-            <BookOpen className="w-8 h-8 text-classhive-orange mx-auto mb-2" />
-            <p className="text-2xl font-bold text-classhive-orange">{summary.subjects}</p>
+            <BookOpen className="w-8 h-8 text-skoolhaus-orange mx-auto mb-2" />
+            <p className="text-2xl font-bold text-skoolhaus-orange">{summary.subjects}</p>
             <p className="text-sm text-gray-600">Subjects</p>
           </CardContent>
         </Card>

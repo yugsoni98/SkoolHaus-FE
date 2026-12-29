@@ -123,15 +123,15 @@ export default function AcademicYearSetupWizard({ currentUser, onAcademicYearCre
         <DialogHeader className="sr-only">
           <DialogTitle>Academic Year Setup</DialogTitle>
           <DialogDescription>
-            Create your first academic year to get started with ClassHive
+            Create your first academic year to get started with SkoolHaus
           </DialogDescription>
         </DialogHeader>
-        <div className="bg-gradient-to-br from-classhive-light-blue via-white to-classhive-light-orange min-h-screen relative overflow-hidden flex items-center justify-center p-4">
+        <div className="bg-gradient-to-br from-skoolhaus-light-blue via-white to-skoolhaus-light-orange min-h-screen relative overflow-hidden flex items-center justify-center p-4">
           {/* Animated Background Elements */}
           <div className="absolute inset-0 overflow-hidden">
             {/* Floating Academic Elements */}
             <motion.div
-              className="absolute top-20 left-20 w-16 h-16 text-classhive-blue/20"
+              className="absolute top-20 left-20 w-16 h-16 text-skoolhaus-blue/20"
               animate={{ 
                 y: [-10, 10, -10],
                 rotate: [0, 5, -5, 0]
@@ -146,7 +146,7 @@ export default function AcademicYearSetupWizard({ currentUser, onAcademicYearCre
             </motion.div>
 
             <motion.div
-              className="absolute top-40 right-32 w-12 h-12 text-classhive-green/20"
+              className="absolute top-40 right-32 w-12 h-12 text-skoolhaus-green/20"
               animate={{ 
                 y: [10, -10, 10],
                 rotate: [0, -5, 5, 0]
@@ -161,7 +161,7 @@ export default function AcademicYearSetupWizard({ currentUser, onAcademicYearCre
             </motion.div>
 
             <motion.div
-              className="absolute bottom-32 left-32 w-20 h-20 bg-gradient-to-br from-classhive-orange/10 to-classhive-blue/10 rounded-full"
+              className="absolute bottom-32 left-32 w-20 h-20 bg-gradient-to-br from-skoolhaus-orange/10 to-skoolhaus-blue/10 rounded-full"
               animate={{ 
                 scale: [1, 1.1, 1],
                 opacity: [0.5, 0.8, 0.5]
@@ -174,7 +174,7 @@ export default function AcademicYearSetupWizard({ currentUser, onAcademicYearCre
             />
 
             <motion.div
-              className="absolute bottom-20 right-20 w-24 h-24 border-2 border-classhive-purple/20 rounded-2xl"
+              className="absolute bottom-20 right-20 w-24 h-24 border-2 border-skoolhaus-purple/20 rounded-2xl"
               animate={{ rotate: [0, 360] }}
               transition={{ 
                 duration: 20,
@@ -205,7 +205,7 @@ export default function AcademicYearSetupWizard({ currentUser, onAcademicYearCre
                     damping: 10
                   }}
                 >
-                  <div className="w-20 h-20 bg-gradient-to-br from-classhive-orange to-classhive-blue rounded-3xl flex items-center justify-center animate-logo-gentle-glow">
+                  <div className="w-20 h-20 bg-gradient-to-br from-skoolhaus-orange to-skoolhaus-blue rounded-3xl flex items-center justify-center animate-logo-gentle-glow">
                     <CalendarDays className="w-10 h-10 text-white" />
                   </div>
                 </motion.div>
@@ -262,7 +262,7 @@ export default function AcademicYearSetupWizard({ currentUser, onAcademicYearCre
                       initial={{ opacity: 0, y: 20 }}
                       animate={{ opacity: 1, y: 0 }}
                       transition={{ duration: 0.3 }}
-                      className="bg-gradient-to-r from-classhive-light-blue to-classhive-light-green rounded-xl p-4 border border-white/50"
+                      className="bg-gradient-to-r from-skoolhaus-light-blue to-skoolhaus-light-green rounded-xl p-4 border border-white/50"
                     >
                       <h3 className="font-medium text-gray-800 mb-3 flex items-center gap-2">
                         <CheckCircle className="w-4 h-4 text-green-600" />
@@ -309,7 +309,7 @@ export default function AcademicYearSetupWizard({ currentUser, onAcademicYearCre
                   {/* Submit Button */}
                   <Button
                     type="submit"
-                    className="modern-button w-full bg-gradient-to-r from-classhive-orange to-classhive-blue hover:from-classhive-orange/90 hover:to-classhive-blue/90 text-white py-4 text-lg shadow-lg hover:shadow-xl"
+                    className="modern-button w-full bg-gradient-to-r from-skoolhaus-orange to-skoolhaus-blue hover:from-skoolhaus-orange/90 hover:to-skoolhaus-blue/90 text-white py-4 text-lg shadow-lg hover:shadow-xl"
                     disabled={isLoading}
                     size="lg"
                   >

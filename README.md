@@ -1,7 +1,7 @@
 
-  # ClassHive Animated Login Page
+  # SkoolHaus Animated Login Page
 
-  This is a code bundle for ClassHive Animated Login Page. The original project is available at https://www.figma.com/design/7EJAKFGrLYhq60NcEd2VSl/ClassHive-Animated-Login-Page.
+  This is a code bundle for SkoolHaus Animated Login Page. The original project is available at https://www.figma.com/design/7EJAKFGrLYhq60NcEd2VSl/SkoolHaus-Animated-Login-Page.
 
   ## Running the code
 

@@ -85,7 +85,7 @@ const HexagonPattern = () => {
         {Array.from({ length: 15 }).map((_, i) => (
           <motion.div
             key={`static-${i}`}
-            className="absolute w-12 h-12 border border-classhive-orange"
+            className="absolute w-12 h-12 border border-skoolhaus-orange"
             style={{
               left: `${(i % 5) * 20 + 10}%`,
               top: `${Math.floor(i / 5) * 25 + 15}%`,
@@ -124,42 +124,42 @@ export default function AnimatedBackground() {
   return (
     <div className="fixed inset-0 overflow-hidden pointer-events-none">
       {/* Gradient Background */}
-      <div className="absolute inset-0 bg-gradient-to-br from-classhive-light-blue via-white to-classhive-light-green" />
+      <div className="absolute inset-0 bg-gradient-to-br from-skoolhaus-light-blue via-white to-skoolhaus-light-green" />
       
       {/* Hexagon Pattern */}
       <HexagonPattern />
       
       {/* Floating Educational Icons */}
       <FloatingElement delay={0} duration={25} className="left-[10%] top-[20%]">
-        <BookOpen className="w-8 h-8 text-classhive-blue opacity-60" />
+        <BookOpen className="w-8 h-8 text-skoolhaus-blue opacity-60" />
       </FloatingElement>
       
       <FloatingElement delay={3} duration={22} className="right-[15%] top-[30%]">
-        <Pencil className="w-6 h-6 text-classhive-orange opacity-50" />
+        <Pencil className="w-6 h-6 text-skoolhaus-orange opacity-50" />
       </FloatingElement>
       
       <FloatingElement delay={6} duration={28} className="left-[20%] top-[60%]">
-        <GraduationCap className="w-10 h-10 text-classhive-green opacity-40" />
+        <GraduationCap className="w-10 h-10 text-skoolhaus-green opacity-40" />
       </FloatingElement>
       
       <FloatingElement delay={9} duration={20} className="right-[25%] top-[70%]">
-        <Calculator className="w-7 h-7 text-classhive-navy opacity-55" />
+        <Calculator className="w-7 h-7 text-skoolhaus-navy opacity-55" />
       </FloatingElement>
       
       <FloatingElement delay={12} duration={26} className="left-[70%] top-[15%]">
-        <Globe className="w-9 h-9 text-classhive-blue opacity-45" />
+        <Globe className="w-9 h-9 text-skoolhaus-blue opacity-45" />
       </FloatingElement>
       
       <FloatingElement delay={15} duration={24} className="right-[60%] top-[80%]">
-        <Users className="w-8 h-8 text-classhive-green opacity-50" />
+        <Users className="w-8 h-8 text-skoolhaus-green opacity-50" />
       </FloatingElement>
       
       <FloatingElement delay={18} duration={21} className="left-[40%] top-[40%]">
-        <BookOpen className="w-6 h-6 text-classhive-orange opacity-40" />
+        <BookOpen className="w-6 h-6 text-skoolhaus-orange opacity-40" />
       </FloatingElement>
       
       <FloatingElement delay={21} duration={27} className="right-[80%] top-[50%]">
-        <Pencil className="w-8 h-8 text-classhive-navy opacity-35" />
+        <Pencil className="w-8 h-8 text-skoolhaus-navy opacity-35" />
       </FloatingElement>
       
       {/* Additional floating books and pencils */}
@@ -171,9 +171,9 @@ export default function AnimatedBackground() {
           className={`${i % 2 === 0 ? 'left' : 'right'}-[${10 + (i * 10)}%] top-[${20 + (i * 8)}%]`}
         >
           {i % 3 === 0 ? (
-            <BookOpen className={`w-6 h-6 text-classhive-${i % 2 === 0 ? 'blue' : 'orange'} opacity-40`} />
+            <BookOpen className={`w-6 h-6 text-skoolhaus-${i % 2 === 0 ? 'blue' : 'orange'} opacity-40`} />
           ) : (
-            <Pencil className={`w-5 h-5 text-classhive-${i % 2 === 0 ? 'green' : 'navy'} opacity-35`} />
+            <Pencil className={`w-5 h-5 text-skoolhaus-${i % 2 === 0 ? 'green' : 'navy'} opacity-35`} />
           )}
         </FloatingElement>
       ))}

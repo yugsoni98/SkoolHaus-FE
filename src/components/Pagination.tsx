@@ -128,7 +128,7 @@ export default function Pagination({
                   disabled={isAnimating}
                   className={`w-8 h-8 p-0 ${
                     currentPage === page
-                      ? "bg-gradient-to-r from-classhive-orange to-classhive-blue text-white hover:from-classhive-orange/90 hover:to-classhive-blue/90"
+                      ? "bg-gradient-to-r from-skoolhaus-orange to-skoolhaus-blue text-white hover:from-skoolhaus-orange/90 hover:to-skoolhaus-blue/90"
                       : "hover:bg-gray-100"
                   }`}
                 >

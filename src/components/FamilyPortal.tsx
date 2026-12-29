@@ -1,4 +1,6 @@
 import { useState, useEffect, useCallback, useMemo } from "react";
+import { DataLoader } from "./LoadingScreen";
+import { useSchoolBrand } from "./brand/SchoolBrand";
 import { motion } from "motion/react";
 import {
   Home, Wallet, Calendar, Clock, Award, Bell, AlertTriangle, Download, CreditCard, Plus, CheckCircle2, XCircle, CalendarDays, Receipt,
@@ -27,7 +29,7 @@ import { errorMessage, ApiError } from "../lib/api/client";
 
 export type FamilyTab = "overview" | "fees" | "attendance" | "timetable" | "results";
 
-const CHILD_KEY = "classhive.child";
+const CHILD_KEY = "skoolhaus.child";
 
 const MARK_LABEL: Record<string, { label: string; cls: string }> = {
   P: { label: "Present", cls: "bg-emerald-50 text-emerald-700 border-emerald-200" },
@@ -83,6 +85,7 @@ function loadCheckout(): Promise<boolean> {
  * timetable and results. A parent with more than one child picks the child at the top.
  */
 export default function FamilyPortal({ initialTab = "overview", viewer = "parent", onOpenNotices }: { initialTab?: FamilyTab; viewer?: "parent" | "student"; onOpenNotices?: () => void }) {
+  const schoolBrand = useSchoolBrand();
   const [tab, setTab] = useState<FamilyTab>(initialTab);
   const [home, setHome] = useState<MyHome | null>(null);
   const [fees, setFees] = useState<MyFeeChild[]>([]);
@@ -171,7 +174,7 @@ export default function FamilyPortal({ initialTab = "overview", viewer = "parent
         order_id: order.provider_order_id,
         amount: order.amount,
         currency: order.currency,
-        name: "ClassHive",
+        name: schoolBrand.name || "School fees",
         description: `School fees for ${current.name}`,
         handler: () => {
           toast.success("Payment received. Your receipt will show here in a minute.");
@@ -274,6 +277,8 @@ export default function FamilyPortal({ initialTab = "overview", viewer = "parent
           </div>
         )}
       </motion.div>
+
+      {loading && <DataLoader label="Loading your school" />}
 
       {!loading && !current && (
         <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-12 text-center text-gray-600">
@@ -577,7 +582,7 @@ export default function FamilyPortal({ initialTab = "overview", viewer = "parent
                         {grid.days.map((d) => {
                           const s = grid.slots.find((x) => x.day === d && x.period === p.n);
                           return (
-                            <TableCell key={d} className={`text-center ${d === todayIdx ? "bg-classhive-light-blue/30" : ""}`}>
+                            <TableCell key={d} className={`text-center ${d === todayIdx ? "bg-skoolhaus-light-blue/30" : ""}`}>
                               {s ? <span className="inline-block px-3 py-1 rounded-lg bg-primary/10 text-primary text-sm font-medium">{s.subject}</span> : <span className="text-gray-300">-</span>}
                             </TableCell>
                           );

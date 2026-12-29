@@ -23,7 +23,7 @@ const AnimatedEnvelope = () => {
       >
         {/* Envelope Base */}
         <motion.div
-          className="w-16 h-12 bg-gradient-to-r from-classhive-orange to-classhive-blue rounded-lg relative overflow-hidden"
+          className="w-16 h-12 bg-gradient-to-r from-skoolhaus-orange to-skoolhaus-blue rounded-lg relative overflow-hidden"
           animate={{ 
             rotateY: [0, 5, -5, 0],
             scale: [1, 1.05, 1]
@@ -32,7 +32,7 @@ const AnimatedEnvelope = () => {
         >
           {/* Envelope Flap */}
           <motion.div
-            className="absolute -top-2 left-0 w-full h-6 bg-gradient-to-r from-classhive-blue to-classhive-green"
+            className="absolute -top-2 left-0 w-full h-6 bg-gradient-to-r from-skoolhaus-blue to-skoolhaus-green"
             style={{
               clipPath: "polygon(0 100%, 50% 0, 100% 100%)"
             }}
@@ -275,7 +275,7 @@ export default function ForgotPasswordModal({ isOpen, onClose }: ForgotPasswordM
                     <Button
                       type="submit"
                       disabled={isLoading}
-                      className="w-full h-12 rounded-xl bg-gradient-to-r from-classhive-orange to-classhive-blue hover:from-classhive-blue hover:to-classhive-green text-white transition-all duration-300 ripple-effect"
+                      className="w-full h-12 rounded-xl bg-gradient-to-r from-skoolhaus-orange to-skoolhaus-blue hover:from-skoolhaus-blue hover:to-skoolhaus-green text-white transition-all duration-300 ripple-effect"
                       style={{ fontFamily: 'Poppins, sans-serif', fontWeight: 600 }}
                     >
                       {isLoading ? (
@@ -301,7 +301,7 @@ export default function ForgotPasswordModal({ isOpen, onClose }: ForgotPasswordM
                   transition={{ type: "spring", stiffness: 260, damping: 20 }}
                 >
                   <motion.div
-                    className="w-16 h-16 bg-classhive-green rounded-full flex items-center justify-center mx-auto mb-4"
+                    className="w-16 h-16 bg-skoolhaus-green rounded-full flex items-center justify-center mx-auto mb-4"
                     animate={{ scale: [1, 1.2, 1] }}
                     transition={{ duration: 0.5 }}
                   >

@@ -97,7 +97,7 @@ export default function PasswordReset({ currentUser, onPasswordReset }: Password
   const passwordStrength = getPasswordStrength(formData.newPassword);
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-classhive-light-blue via-white to-classhive-light-green relative overflow-hidden flex items-center justify-center p-4">
+    <div className="min-h-screen bg-gradient-to-br from-skoolhaus-light-blue via-white to-skoolhaus-light-green relative overflow-hidden flex items-center justify-center p-4">
       {/* Animated Background Elements */}
       <div className="absolute inset-0 overflow-hidden">
         {/* Floating Bubbles */}
@@ -125,12 +125,12 @@ export default function PasswordReset({ currentUser, onPasswordReset }: Password
 
         {/* Geometric Shapes */}
         <motion.div
-          className="absolute top-20 left-20 w-32 h-32 border-2 border-classhive-blue/20 rounded-2xl"
+          className="absolute top-20 left-20 w-32 h-32 border-2 border-skoolhaus-blue/20 rounded-2xl"
           animate={{ rotate: 360 }}
           transition={{ duration: 20, repeat: Infinity, ease: "linear" }}
         />
         <motion.div
-          className="absolute bottom-32 right-32 w-24 h-24 bg-gradient-to-br from-classhive-green/20 to-classhive-blue/20 rounded-full"
+          className="absolute bottom-32 right-32 w-24 h-24 bg-gradient-to-br from-skoolhaus-green/20 to-skoolhaus-blue/20 rounded-full"
           animate={{ y: [-20, 20, -20] }}
           transition={{ duration: 6, repeat: Infinity, ease: "easeInOut" }}
         />
@@ -157,7 +157,7 @@ export default function PasswordReset({ currentUser, onPasswordReset }: Password
                 damping: 10
               }}
             >
-              <div className="w-16 h-16 bg-gradient-to-br from-classhive-blue to-classhive-green rounded-2xl flex items-center justify-center animate-logo-gentle-glow">
+              <div className="w-16 h-16 bg-gradient-to-br from-skoolhaus-blue to-skoolhaus-green rounded-2xl flex items-center justify-center animate-logo-gentle-glow">
                 <span className="text-2xl font-bold text-white">C</span>
               </div>
             </motion.div>
@@ -330,7 +330,7 @@ export default function PasswordReset({ currentUser, onPasswordReset }: Password
               {/* Submit Button */}
               <Button
                 type="submit"
-                className="w-full bg-gradient-to-r from-classhive-blue to-classhive-green hover:from-classhive-blue/90 hover:to-classhive-green/90 text-white py-3"
+                className="w-full bg-gradient-to-r from-skoolhaus-blue to-skoolhaus-green hover:from-skoolhaus-blue/90 hover:to-skoolhaus-green/90 text-white py-3"
                 disabled={isLoading}
               >
                 {isLoading ? (

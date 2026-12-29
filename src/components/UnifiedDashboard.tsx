@@ -99,7 +99,7 @@ const FloatingHexagons = () => {
             ease: "easeInOut"
           }}
         >
-          <svg viewBox="0 0 24 24" className="w-full h-full fill-classhive-blue">
+          <svg viewBox="0 0 24 24" className="w-full h-full fill-skoolhaus-blue">
             <polygon points="12,2 22,8.5 22,15.5 12,22 2,15.5 2,8.5" />
           </svg>
         </motion.div>
@@ -865,7 +865,7 @@ export default function UnifiedDashboard({ currentUser, onLogout, permissions, d
             <Card className="border-0 shadow-sm bg-white/80 backdrop-blur-sm rounded-3xl">
               <CardHeader>
                 <CardTitle className="flex items-center space-x-2">
-                  <Bell className="w-5 h-5 text-classhive-blue" />
+                  <Bell className="w-5 h-5 text-skoolhaus-blue" />
                   <span>Announcements</span>
                 </CardTitle>
               </CardHeader>
@@ -888,7 +888,7 @@ export default function UnifiedDashboard({ currentUser, onLogout, permissions, d
                     <p className="text-xs text-gray-400">{announcement.time}</p>
                   </motion.div>
                 ))}
-                <Button variant="ghost" className="w-full mt-4 text-classhive-blue hover:text-classhive-navy">
+                <Button variant="ghost" className="w-full mt-4 text-skoolhaus-blue hover:text-skoolhaus-navy">
                   View All Announcements
                 </Button>
               </CardContent>
@@ -969,7 +969,7 @@ export default function UnifiedDashboard({ currentUser, onLogout, permissions, d
             <Card className="border-0 shadow-sm bg-white/80 backdrop-blur-sm rounded-3xl">
               <CardHeader>
                 <CardTitle className="flex items-center space-x-2">
-                  <GraduationCap className="w-5 h-5 text-classhive-purple" />
+                  <GraduationCap className="w-5 h-5 text-skoolhaus-purple" />
                   <span>Subject Performance</span>
                 </CardTitle>
               </CardHeader>
@@ -1035,7 +1035,7 @@ export default function UnifiedDashboard({ currentUser, onLogout, permissions, d
                     </Badge>
                   </motion.div>
                 ))}
-                <Button variant="ghost" className="w-full mt-4 text-classhive-blue hover:text-classhive-navy">
+                <Button variant="ghost" className="w-full mt-4 text-skoolhaus-blue hover:text-skoolhaus-navy">
                   View All Events
                 </Button>
               </CardContent>
@@ -1051,7 +1051,7 @@ export default function UnifiedDashboard({ currentUser, onLogout, permissions, d
             <Card className="border-0 shadow-sm bg-white/80 backdrop-blur-sm rounded-3xl">
               <CardHeader>
                 <CardTitle className="flex items-center space-x-2">
-                  <Target className="w-5 h-5 text-classhive-orange" />
+                  <Target className="w-5 h-5 text-skoolhaus-orange" />
                   <span>Upcoming Tasks</span>
                 </CardTitle>
               </CardHeader>
@@ -1079,7 +1079,7 @@ export default function UnifiedDashboard({ currentUser, onLogout, permissions, d
                     </div>
                   </motion.div>
                 ))}
-                <Button variant="ghost" className="w-full mt-4 text-classhive-blue hover:text-classhive-navy">
+                <Button variant="ghost" className="w-full mt-4 text-skoolhaus-blue hover:text-skoolhaus-navy">
                   View All Tasks
                 </Button>
               </CardContent>
@@ -1184,7 +1184,7 @@ export default function UnifiedDashboard({ currentUser, onLogout, permissions, d
             <div className="p-6 lg:p-8">
               <div className="bg-white rounded-3xl shadow-sm border border-gray-100 p-12 text-center">
                 <div className="max-w-md mx-auto">
-                  <div className="w-16 h-16 bg-gradient-to-br from-classhive-blue to-classhive-green rounded-2xl flex items-center justify-center mx-auto mb-6">
+                  <div className="w-16 h-16 bg-gradient-to-br from-skoolhaus-blue to-skoolhaus-green rounded-2xl flex items-center justify-center mx-auto mb-6">
                     <span className="text-2xl text-white">🚧</span>
                   </div>
                   <h2 className="text-2xl font-semibold text-gray-900 mb-3">
@@ -1193,7 +1193,7 @@ export default function UnifiedDashboard({ currentUser, onLogout, permissions, d
                   <p className="text-gray-600 mb-6">
                     This module is currently under development and will be available soon.
                   </p>
-                  <div className="inline-flex items-center px-4 py-2 bg-classhive-light-blue rounded-full text-sm text-classhive-blue font-medium">
+                  <div className="inline-flex items-center px-4 py-2 bg-skoolhaus-light-blue rounded-full text-sm text-skoolhaus-blue font-medium">
                     Coming Soon
                   </div>
                 </div>

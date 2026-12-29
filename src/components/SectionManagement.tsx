@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import { DataLoader } from "./LoadingScreen";
 import { motion, AnimatePresence } from "motion/react";
 import { 
   Grid3x3, 
@@ -335,7 +336,7 @@ export default function SectionManagement({ sub_modules }: SectionManagementProp
       <div className="flex flex-col gap-4">
         <div>
           <h1 className="flex items-center gap-3 mb-2">
-            <div className="w-8 h-8 lg:w-10 lg:h-10 rounded-2xl bg-gradient-to-br from-classhive-orange to-classhive-blue flex items-center justify-center">
+            <div className="w-8 h-8 lg:w-10 lg:h-10 rounded-2xl bg-gradient-to-br from-skoolhaus-orange to-skoolhaus-blue flex items-center justify-center">
               <Grid3x3 className="w-4 h-4 lg:w-6 lg:h-6 text-white" />
             </div>
             Section Management
@@ -361,14 +362,14 @@ export default function SectionManagement({ sub_modules }: SectionManagementProp
             <Button
               variant={viewMode === 'grouped' ? 'default' : 'outline'}
               onClick={() => setViewMode('grouped')}
-              className={viewMode === 'grouped' ? 'bg-gradient-to-r from-classhive-orange to-classhive-blue text-white' : ''}
+              className={viewMode === 'grouped' ? 'bg-gradient-to-r from-skoolhaus-orange to-skoolhaus-blue text-white' : ''}
             >
               Grouped
             </Button>
             <Button
               variant={viewMode === 'list' ? 'default' : 'outline'}
               onClick={() => setViewMode('list')}
-              className={viewMode === 'list' ? 'bg-gradient-to-r from-classhive-orange to-classhive-blue text-white' : ''}
+              className={viewMode === 'list' ? 'bg-gradient-to-r from-skoolhaus-orange to-skoolhaus-blue text-white' : ''}
             >
               List
             </Button>
@@ -387,9 +388,7 @@ export default function SectionManagement({ sub_modules }: SectionManagementProp
         </div>
       )}
       {canView && loading && (
-        <div className="flex items-center justify-center py-10">
-          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-classhive-blue"></div>
-        </div>
+        <DataLoader label="Loading sections" />
       )}
       {canView && viewMode === 'grouped' ? (
         <GroupedView 
@@ -445,7 +444,7 @@ export default function SectionManagement({ sub_modules }: SectionManagementProp
           {!searchTerm && getActiveFilterCount() === 0 && canAdd && (
             <Button
               onClick={handleAddSection}
-              className="bg-gradient-to-r from-classhive-orange to-classhive-blue text-white"
+              className="bg-gradient-to-r from-skoolhaus-orange to-skoolhaus-blue text-white"
             >
               <Plus className="w-4 h-4 mr-2" />
               Add Section
@@ -465,7 +464,7 @@ export default function SectionManagement({ sub_modules }: SectionManagementProp
         <Button
           onClick={handleAddSection}
           size="lg"
-          className="w-14 h-14 rounded-full bg-gradient-to-r from-classhive-orange to-classhive-blue hover:from-classhive-orange/90 hover:to-classhive-blue/90 text-white shadow-lg hover:shadow-xl transition-all duration-300 hover:scale-110"
+          className="w-14 h-14 rounded-full bg-gradient-to-r from-skoolhaus-orange to-skoolhaus-blue hover:from-skoolhaus-orange/90 hover:to-skoolhaus-blue/90 text-white shadow-lg hover:shadow-xl transition-all duration-300 hover:scale-110"
         >
           <Plus className="w-6 h-6" />
         </Button>
@@ -552,12 +551,12 @@ function GroupedView({
         >
           <Card className="overflow-hidden">
             <div 
-              className="flex items-center justify-between p-4 bg-gradient-to-r from-classhive-light-blue to-classhive-light-green cursor-pointer hover:from-classhive-light-blue/80 hover:to-classhive-light-green/80 transition-colors"
+              className="flex items-center justify-between p-4 bg-gradient-to-r from-skoolhaus-light-blue to-skoolhaus-light-green cursor-pointer hover:from-skoolhaus-light-blue/80 hover:to-skoolhaus-light-green/80 transition-colors"
               onClick={() => onToggleClass(classId)}
             >
               <div className="flex items-center gap-3">
                 <div className="w-8 h-8 rounded-lg bg-white flex items-center justify-center">
-                  <BookOpenCheck className="w-5 h-5 text-classhive-blue" />
+                  <BookOpenCheck className="w-5 h-5 text-skoolhaus-blue" />
                 </div>
                 <div>
                   <h3 className="font-semibold text-gray-900">{classData.name}</h3>
@@ -565,7 +564,7 @@ function GroupedView({
                 </div>
               </div>
               <div className="flex items-center gap-2">
-                <Badge className="bg-white text-classhive-blue">
+                <Badge className="bg-white text-skoolhaus-blue">
                   {classData.code}
                 </Badge>
                 <motion.div
@@ -689,7 +688,7 @@ function SectionCard({ section, onEdit, onDelete, formatDate, showClassName = fa
             <button
               onClick={(e) => onEdit(section, e)}
               disabled={!canEdit}
-              className={`w-6 h-6 rounded transition-colors flex items-center justify-center ${canEdit ? 'bg-classhive-light-blue text-classhive-blue hover:bg-classhive-blue hover:text-white' : 'bg-gray-100 text-gray-400 cursor-not-allowed'}`}
+              className={`w-6 h-6 rounded transition-colors flex items-center justify-center ${canEdit ? 'bg-skoolhaus-light-blue text-skoolhaus-blue hover:bg-skoolhaus-blue hover:text-white' : 'bg-gray-100 text-gray-400 cursor-not-allowed'}`}
               title={canEdit ? 'Edit' : 'No permission'}
             >
               <Edit className="w-3 h-3" />
@@ -855,7 +854,7 @@ function SectionDialog({ open, onOpenChange, sectionData, classes, onSave }: Sec
                     {formData.courseIds.map((id) => {
                       const c = courseOptions.find((x) => x.id === id);
                       return (
-                        <Badge key={id} className="bg-classhive-light-blue text-classhive-blue">
+                        <Badge key={id} className="bg-skoolhaus-light-blue text-skoolhaus-blue">
                           {c?.name || id}
                         </Badge>
                       );
@@ -913,7 +912,7 @@ function SectionDialog({ open, onOpenChange, sectionData, classes, onSave }: Sec
                     {formData.courseIds.map((id) => {
                       const c = courseOptions.find((x) => x.id === id);
                       return (
-                        <Badge key={id} className="bg-classhive-light-blue text-classhive-blue">
+                        <Badge key={id} className="bg-skoolhaus-light-blue text-skoolhaus-blue">
                           {c?.name || id}
                         </Badge>
                       );
@@ -977,7 +976,7 @@ function SectionDialog({ open, onOpenChange, sectionData, classes, onSave }: Sec
             <X className="w-4 h-4 mr-2" />
             Cancel
           </Button>
-          <Button onClick={handleSubmit} className="bg-gradient-to-r from-classhive-orange to-classhive-blue text-white">
+          <Button onClick={handleSubmit} className="bg-gradient-to-r from-skoolhaus-orange to-skoolhaus-blue text-white">
             <Save className="w-4 h-4 mr-2" />
             {sectionData ? "Update" : "Create"} Section
           </Button>

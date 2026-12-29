@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
+import { DataLoader } from "./LoadingScreen";
 import { motion } from "motion/react";
 import { Users, Search, Phone, Mail, Send, UserCheck, Smartphone, Baby } from "lucide-react";
 import { Button } from "./ui/button";
@@ -264,7 +265,7 @@ export default function GuardianManagement({ sub_modules = [] }: GuardianManagem
             )}
             {loading && (
               <TableRow>
-                <TableCell colSpan={4} className="text-center text-gray-500 py-12">Loading...</TableCell>
+                <TableCell colSpan={4} className="p-0"><DataLoader label="Loading parents" /></TableCell>
               </TableRow>
             )}
           </TableBody>
