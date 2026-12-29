@@ -23,6 +23,7 @@ import {
   type MyHome, type MyFeeChild, type MyAttendanceChild, type MyTimetables, type MyResult, type ChildLeaveKind, type OnlineOrder,
 } from "../lib/api/portal";
 import { rupees } from "../lib/api/fees";
+import { TestCheckout, AutopayCard } from "./FamilyPayments";
 import { isoDay } from "../lib/api/attendance";
 import { DAY_NAMES } from "../lib/api/timetable";
 import { errorMessage, ApiError } from "../lib/api/client";
@@ -95,6 +96,7 @@ export default function FamilyPortal({ initialTab = "overview", viewer = "parent
   const [childId, setChildId] = useState<string | null>(() => sessionStorage.getItem(CHILD_KEY));
   const [loading, setLoading] = useState(true);
   const [paying, setPaying] = useState(false);
+  const [testOrder, setTestOrder] = useState<OnlineOrder | null>(null);
   const [leaveOpen, setLeaveOpen] = useState(false);
   const [leaveForm, setLeaveForm] = useState({ from: isoDay(new Date()), to: isoDay(new Date()), kind: "medical" as ChildLeaveKind, reason: "" });
   const [savingLeave, setSavingLeave] = useState(false);
@@ -165,6 +167,10 @@ export default function FamilyPortal({ initialTab = "overview", viewer = "parent
     setPaying(true);
     try {
       const order: OnlineOrder = await startOnlinePayment(current.id);
+      if (order.provider === "fake") {
+        setTestOrder(order);
+        return;
+      }
       if (order.provider !== "razorpay" || !(await loadCheckout()) || !window.Razorpay) {
         toast.error("The payment page couldn't open. Please try again, or pay at the school office.");
         return;
@@ -375,6 +381,7 @@ export default function FamilyPortal({ initialTab = "overview", viewer = "parent
                   {stat("Next Due", (() => { const n = fee.invoices.find((i) => i.due > 0 && i.due_on >= today); return n ? rupees(n.due) : "-"; })(), CalendarDays, "bg-blue-50", "text-blue-600",
                     (() => { const n = fee.invoices.find((i) => i.due > 0 && i.due_on >= today); return n ? `${n.label}, ${niceDate(n.due_on)}` : undefined; })())}
                 </div>
+                {viewer === "parent" && <AutopayCard key={current.id} studentId={current.id} child={current.name} balance={fee.balance} onChange={() => void load()} />}
                 <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden mb-6">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-6 border-b border-gray-100">
                     <div>
@@ -453,6 +460,7 @@ export default function FamilyPortal({ initialTab = "overview", viewer = "parent
                 </div>
               </>
             )}
+            <TestCheckout order={testOrder} child={current.name} school={schoolBrand.name || "School fees"} onClose={() => setTestOrder(null)} onPaid={() => void load()} />
           </TabsContent>
 
           {/* Attendance -------------------------------------------------------------------- */}
