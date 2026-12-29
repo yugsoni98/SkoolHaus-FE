@@ -35,7 +35,9 @@ import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 // Removed Calendar import; using a year-only list instead
 import { Checkbox } from "./ui/checkbox";
 import { Skeleton } from "./ui/skeleton";
-import { apiFetch } from "../utils/api";
+import { errorMessage } from "../lib/api/client";
+import { schoolName } from "../lib/api/session";
+import { ModuleInfo, addressText, allModules, createSchool, ensureSchoolContactFields, getSchool, listSchools, schoolModules, switchModule, updateSchool, updateSchoolCustom } from "../lib/api/platform";
 
 
 // {
@@ -68,7 +70,8 @@ import { apiFetch } from "../utils/api";
 // }
 
 interface Institute {
-  id: number;
+  id: string;
+  code?: string;
   name: string;
   logo: string;
   type: number; // 0: School, 1: College/University
@@ -87,7 +90,6 @@ interface Institute {
 
 
 
-const BASE_URL = (import.meta as any).env.VITE_API_BASE_URL || "";
 
 interface InstituteCardsProps {
   sub_modules?: any;
@@ -131,19 +133,35 @@ export default function InstituteCards({ sub_modules }: InstituteCardsProps) {
   const loadInstitutes = async () => {
     try {
       setLoadingInstitutes(true);
-      const response = await apiFetch(`${BASE_URL}/institute/get_institutes`, {
-        method: 'GET',
-        headers: {
-          'accept': 'application/json',
-        }
-      });
-      if (!response.ok) throw new Error('Failed to fetch institutes');
-      const data = await response.json();
-      const institutesData = Array.isArray(data.data) ? data.data : [];
+      const schools = await listSchools();
+      // Each school's details and the switchable modules it has on
+      const institutesData: Institute[] = await Promise.all(schools.map(async (sch) => {
+        const [d, mods] = await Promise.all([
+          getSchool(sch.id).catch(() => null),
+          schoolModules(sch.id).catch(() => [] as ModuleInfo[]),
+        ]);
+        const custom = (d?.custom || {}) as Record<string, any>;
+        return {
+          id: String(sch.id),
+          code: sch.code,
+          name: schoolName(sch),
+          logo: '',
+          type: 0,
+          address: addressText(d?.address),
+          phone_number: String(custom.phone ?? ''),
+          email: String(custom.email ?? ''),
+          status: sch.status === 'active' ? 1 : 0,
+          created_at: '',
+          updated_at: '',
+          website: custom.website ? String(custom.website) : undefined,
+          established_year: custom.established_year ? Number(custom.established_year) : undefined,
+          modules: mods.filter((m) => m.kind === 'switchable').map((m) => m.key),
+        };
+      }));
       setInstitutes(institutesData);
     } catch (error) {
       console.error('Error fetching institutes:', error);
-      toast.error('Failed to load institutes');
+      toast.error(errorMessage(error, 'Failed to load institutes'));
     } finally {
       setLoadingInstitutes(false);
     }
@@ -154,10 +172,10 @@ export default function InstituteCards({ sub_modules }: InstituteCardsProps) {
   }, []);
 
   const [searchTerm, setSearchTerm] = useState("");
-  const [expandedCard, setExpandedCard] = useState<number | null>(null);
+  const [expandedCard, setExpandedCard] = useState<string | null>(null);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [editingInstitute, setEditingInstitute] = useState<Institute | null>(null);
-  const [deleteConfirmId, setDeleteConfirmId] = useState<number | null>(null);
+  const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
 
   // Filter institutes based on search
   const filteredInstitutes = institutes.filter(institute => {
@@ -168,7 +186,7 @@ export default function InstituteCards({ sub_modules }: InstituteCardsProps) {
     );
   });
 
-  const handleCardClick = (id: number) => {
+  const handleCardClick = (id: string) => {
     setExpandedCard(expandedCard === id ? null : id);
   };
 
@@ -191,7 +209,7 @@ export default function InstituteCards({ sub_modules }: InstituteCardsProps) {
     setIsDialogOpen(true);
   };
 
-  const handleDeleteClick = (id: number, e: React.MouseEvent) => {
+  const handleDeleteClick = (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
     if (!permissions.canDelete) {
       toast.error("You don't have permission to delete institutes");
@@ -202,61 +220,61 @@ export default function InstituteCards({ sub_modules }: InstituteCardsProps) {
 
   const handleDeleteConfirm = () => {
     if (deleteConfirmId !== null) {
-      setInstitutes(prev => prev.filter(inst => inst.id !== deleteConfirmId));
-      toast.success("Institute deleted successfully");
+      // A school keeps its records, so it can't be deleted from here.
+      toast.error("Institutes can't be deleted, so their records stay complete");
       setDeleteConfirmId(null);
     }
   };
 
-  // Save institute: add via backend, edit stays local until update API is available
-  const handleSaveInstitute = async (instituteData: Partial<Institute>) => {
-    if (editingInstitute) {
-      setInstitutes(prev => prev.map(inst =>
-        inst.id === editingInstitute.id
-          ? { ...inst, ...instituteData, updated_at: new Date().toISOString() }
-          : inst
-      ));
-      toast.success("Institute updated locally");
-      setIsDialogOpen(false);
-      return;
+  // Turn the picked switchable modules on and the rest off
+  const syncModules = async (schoolId: string, wanted: string[], had: string[]) => {
+    const keys = new Set([...wanted, ...had]);
+    for (const key of keys) {
+      const on = wanted.includes(key);
+      if (on !== had.includes(key)) await switchModule(schoolId, key, on);
     }
+  };
 
-    // API expects module_ids as an integer array, NOT a CSV string
-    const moduleIds = ((instituteData as any).modules || []).map(Number).filter(Boolean);
-    const payload = {
-      name: instituteData.name || "",
-      address: instituteData.address || "",
-      phone_number: instituteData.phone_number || "",
-      email: instituteData.email || "",
-      website: instituteData.website || "",
-      established_year: instituteData.established_year ?? new Date().getFullYear(),
-      logo: instituteData.logo || "",
-      type: instituteData.type === 1 ? 1 : 0,
-      module_ids: moduleIds,
-    };
+  const handleSaveInstitute = async (instituteData: Partial<Institute>) => {
+    const name = String(instituteData.name || '').trim();
+    const wanted: string[] = ((instituteData as any).modules || []).map(String);
+    const addressLine = String(instituteData.address || '').trim();
     try {
-      const res = await apiFetch(`${BASE_URL}/institute/add_institute`, {
-        method: 'POST',
-        headers: {
-          'accept': 'application/json',
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(payload),
-      });
-      if (!res.ok) {
-        const text = await res.text().catch(() => '');
-        console.error('Add institute failed', res.status, text);
-        toast.error('Failed to add institute');
-        return;
+      let id: string;
+      if (editingInstitute) {
+        id = editingInstitute.id;
+        await updateSchool(id, {
+          name: { en: name },
+          address: addressLine ? { lines: [addressLine] } : {},
+        });
+        await syncModules(id, wanted, editingInstitute.modules || []);
+      } else {
+        // A short code from the name's initials, such as SVM for Saraswati Vidya Mandir
+        const code = (name.split(/\s+/).map((w) => w[0]).join('').replace(/[^A-Za-z0-9]/g, '').toUpperCase() || 'SCH').slice(0, 8);
+        const created = await createSchool({ name: { en: name }, code });
+        id = String(created.id);
+        if (addressLine) await updateSchool(id, { address: { lines: [addressLine] } });
+        await syncModules(id, wanted, []);
       }
-      const result = await res.json().catch(() => ({}));
-      console.log('Add institute response:', result);
-      toast.success('Institute added successfully');
+      // Phone, email, website and year founded go in the school's own fields
+      const values: Record<string, unknown> = {
+        phone: instituteData.phone_number || null,
+        email: instituteData.email || null,
+        website: instituteData.website || null,
+        established_year: instituteData.established_year ?? null,
+      };
+      if (Object.values(values).some((v) => v !== null && v !== '')) {
+        const keys = await ensureSchoolContactFields().catch(() => [] as string[]);
+        const custom = Object.fromEntries(Object.entries(values).filter(([k, v]) => keys.includes(k) && v !== null && v !== ''));
+        if (Object.keys(custom).length) await updateSchoolCustom(id, custom);
+        if (keys.length < 4) toast.info("Some contact details couldn't be saved, because adding school fields needs organisation-wide access");
+      }
+      toast.success(editingInstitute ? 'Institute updated successfully' : 'Institute added successfully');
       setIsDialogOpen(false);
       await loadInstitutes();
     } catch (error) {
-      console.error('Error adding institute:', error);
-      toast.error('Failed to add institute');
+      console.error('Error saving institute:', error);
+      toast.error(errorMessage(error, editingInstitute ? 'Failed to update institute' : 'Failed to add institute'));
     }
   };
 
@@ -664,25 +682,10 @@ function InstituteDialog({ open, onOpenChange, institute, onSave }: InstituteDia
     if (!open) return;
     const fetchModules = async () => {
       try {
-        const response = await apiFetch(`${BASE_URL}/institute/get_modules`, {
-          method: 'GET',
-          headers: {
-            'accept': 'application/json',
-          },
-        });
-        const data = await response.json();
-        console.log('Modules API response:', data);
-        const list = Array.isArray((data as any).modules)
-          ? (data as any).modules
-          : Array.isArray((data as any).data)
-            ? (data as any).data
-            : [];
+        const list = await allModules();
         const mapped = list
-          .map((m: any) => ({
-            id: String(m.id ?? m.module_id ?? m.value ?? m.code ?? ''),
-            name: String(m.name ?? m.module_name ?? m.label ?? m.title ?? `Module ${m.id ?? m.module_id ?? ''}`),
-          }))
-          .filter((m: any) => m.id);
+          .filter((m) => m.kind === 'switchable')
+          .map((m) => ({ id: m.key, name: m.name?.en || m.key }));
         if (mapped.length) setAvailableModules(mapped);
       } catch (err) {
         console.error('Failed to fetch modules:', err);
