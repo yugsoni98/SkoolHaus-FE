@@ -1,0 +1,21 @@
+# Browser click-through
+
+Signs in as an owner, a teacher and a parent, opens every screen in each sidebar, and
+fails on page errors, failed API calls (5xx) or "Failed to load" messages. It runs on a
+desktop and a phone-sized window, and saves a screenshot of every screen in `e2e-results/`.
+
+## Run it
+
+1. Start the backend (EduCore) on port 8000 with some school data, and this app with
+   `npm run dev` (port 3000).
+2. Install the browser once: `npx playwright install chromium`
+3. Give the logins to test (only the ones you set are tested):
+
+   ```
+   export E2E_OWNER_LOGIN=owner@example.com E2E_OWNER_PASSWORD='...' E2E_OWNER_TOTP=BASE32SECRET
+   export E2E_TEACHER_LOGIN=... E2E_TEACHER_PASSWORD='...'
+   export E2E_PARENT_LOGIN=... E2E_PARENT_PASSWORD='...'
+   ```
+
+   `_TOTP` is the authenticator secret, needed only when that login has two-step sign-in.
+4. `npx playwright test`, then `npx playwright show-report e2e-report` for the results.
