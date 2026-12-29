@@ -175,6 +175,16 @@ export default function App() {
         'attendance': 'attendance',
         'library': 'library',
         'settings': 'settings',
+        'guardians': 'guardians',
+        'admissions': 'admissions',
+        'messages': 'messages',
+        'inbox': 'inbox',
+        'my-day': 'my_day',
+        'my-children': 'my_children',
+        'my-fees': 'my_fees',
+        'my-attendance': 'my_attendance',
+        'my-timetable': 'my_timetable',
+        'my-results': 'my_results',
       };
       return map[slug] || 'dashboard';
     };
