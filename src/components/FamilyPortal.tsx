@@ -17,6 +17,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "./ui/tabs";
 import { Avatar, AvatarFallback } from "./ui/avatar";
 import { Label } from "./ui/label";
 import { ProgressCard } from "./ProgressCard";
+import { FamilyPrivacy } from "./FamilyPrivacy";
 import { toast } from "sonner@2.0.3";
 import {
   myHome, myFees, myAttendance, myTimetables, myResults, startOnlinePayment, downloadMyReceipt, downloadMyReportCard,
@@ -365,6 +366,7 @@ export default function FamilyPortal({ initialTab = "overview", viewer = "parent
                 </CardContent>
               </Card>
             </div>
+            {current && <FamilyPrivacy key={current.id} studentId={current.id} />}
           </TabsContent>
 
           {/* Fees -------------------------------------------------------------------------- */}

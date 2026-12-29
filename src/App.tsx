@@ -178,6 +178,7 @@ export default function App() {
         'guardians': 'guardians',
         'admissions': 'admissions',
         'messages': 'messages',
+        'compliance': 'compliance',
         'inbox': 'inbox',
         'my-day': 'my_day',
         'my-children': 'my_children',

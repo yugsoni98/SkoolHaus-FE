@@ -22,6 +22,7 @@ import {
   Contact,
   ClipboardCheck,
   MessageSquare,
+  ShieldCheck,
   Bell,
   Grid3x3,
   Sun,
@@ -102,6 +103,7 @@ export default function ModernSidebar({
     { id: "attendance", label: "Attendance", icon: Calendar },
     { id: "messages", label: "Messages", icon: MessageSquare },
     { id: "inbox", label: "Notices", icon: Bell },
+    { id: "compliance", label: "Compliance", icon: ShieldCheck },
     { id: "library", label: "Library", icon: BookOpen },
     { id: "settings", label: "Settings", icon: Settings }
   ];

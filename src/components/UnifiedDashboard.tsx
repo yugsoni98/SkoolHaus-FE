@@ -16,6 +16,7 @@ import FeeManagement from "./FeeManagement";
 import FeeReports from "./FeeReports";
 import AttendanceManagement from "./AttendanceManagement";
 import MessagesManagement from "./MessagesManagement";
+import ComplianceCenter from "./ComplianceCenter";
 import NoticeInbox from "./NoticeInbox";
 import TimetableManagement from "./TimetableManagement";
 import { myTimetable } from "../lib/api/timetable";
@@ -537,6 +538,7 @@ export default function UnifiedDashboard({ currentUser, onLogout, permissions, d
         'guardians': 'guardians',
         'admissions': 'admissions',
         'messages': 'messages',
+        'compliance': 'compliance',
         'inbox': 'inbox',
         'teachers': 'teachers',
         'classes': 'School Course',
@@ -1173,6 +1175,8 @@ export default function UnifiedDashboard({ currentUser, onLogout, permissions, d
             <AttendanceManagement sub_modules={getModulePermissions("attendance")} />
           ) : activeModule === "messages" ? (
             <MessagesManagement sub_modules={getModulePermissions("messages")} />
+          ) : activeModule === "compliance" ? (
+            <ComplianceCenter />
           ) : activeModule === "inbox" ? (
             <NoticeInbox />
           ) : activeModule === "timetable" ? (
