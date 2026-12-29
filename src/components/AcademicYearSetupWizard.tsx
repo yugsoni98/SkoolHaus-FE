@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { getAccessToken } from "../lib/api/client";
+import { errorMessage } from "../lib/api/client";
+import { activateYear, createYear } from "../lib/api/academic";
 import type React from "react";
 import { motion } from "motion/react";
 import { CalendarDays, Save, Calendar, School, CheckCircle } from "lucide-react";
@@ -17,7 +18,6 @@ interface AcademicYearSetupWizardProps {
 }
 
 export default function AcademicYearSetupWizard({ currentUser, onAcademicYearCreated }: AcademicYearSetupWizardProps) {
-  const baseUrl = (import.meta as any).env.VITE_API_BASE_URL;
   const [formData, setFormData] = useState(() => {
     // Auto-generate year name based on current year
     const currentYear = new Date().getFullYear();
@@ -59,25 +59,13 @@ export default function AcademicYearSetupWizard({ currentUser, onAcademicYearCre
     setIsLoading(true);
 
     try {
-      const token = getAccessToken();
-      const response = await fetch(`${baseUrl}/academic_year/add_academic_year`, {
-        method: "POST",
-        headers: {
-          accept: "application/json",
-          "Content-Type": "application/json",
-          ...(token ? { Authorization: `Bearer ${token}` } : {})
-        },
-        body: JSON.stringify({
-          id: null,
-          start_date: formData.startDate,
-          end_date: formData.endDate,
-          status: 1
-        })
+      // Create the year with the board's terms, then make it the school's current year
+      const year = await createYear({
+        name: formData.name.trim(),
+        start_date: formData.startDate,
+        end_date: formData.endDate,
       });
-      const resp_json = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        throw new Error(resp_json?.detail || resp_json?.message || "Failed to create academic year");
-      }
+      await activateYear(year.id);
 
       // Mark academic year as created in local cache for subsequent app loads
       try {
@@ -89,7 +77,7 @@ export default function AcademicYearSetupWizard({ currentUser, onAcademicYearCre
         }
       } catch { /* ignore */ }
 
-      toast.success(resp_json?.message || "Academic year created successfully!");
+      toast.success("Academic year created successfully!");
 
       // Optionally normalize URL back to dashboard
       try {
@@ -100,7 +88,7 @@ export default function AcademicYearSetupWizard({ currentUser, onAcademicYearCre
 
       onAcademicYearCreated();
     } catch (err: any) {
-      toast.error(err?.message || "An error occurred. Please try again.");
+      toast.error(errorMessage(err, "An error occurred. Please try again."));
     } finally {
       setIsLoading(false);
     }

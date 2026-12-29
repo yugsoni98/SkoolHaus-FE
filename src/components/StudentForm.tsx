@@ -1,4 +1,7 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
+import { createStudent, addGuardian, splitName, type Relation } from "../lib/api/people";
+import { activeYear, listClasses, listYears, text, type SchoolClass } from "../lib/api/academic";
+import { errorMessage } from "../lib/api/client";
 import { motion } from "motion/react";
 import { 
   User, 
@@ -68,6 +71,7 @@ interface StudentFormProps {
   onOpenChange: (open: boolean) => void;
   studentData?: any;
   mode: 'add' | 'edit';
+  onSaved?: () => void;
 }
 
 const initialFormData: StudentFormData = {
@@ -100,12 +104,34 @@ const initialFormData: StudentFormData = {
   notes: ""
 };
 
-export default function StudentForm({ open, onOpenChange, studentData, mode }: StudentFormProps) {
+export default function StudentForm({ open, onOpenChange, studentData, mode, onSaved }: StudentFormProps) {
   const [currentStep, setCurrentStep] = useState(1);
   const [formData, setFormData] = useState<StudentFormData>(
     studentData ? { ...studentData } : initialFormData
   );
   const [errors, setErrors] = useState<Partial<StudentFormData>>({});
+  const [classes, setClasses] = useState<SchoolClass[]>([]);
+  const [yearNames, setYearNames] = useState<string[]>([]);
+  const [saving, setSaving] = useState(false);
+
+  // Classes and sections of the current year, for the dropdowns
+  useEffect(() => {
+    if (!open) return;
+    (async () => {
+      try {
+        const [year, years] = await Promise.all([activeYear(), listYears()]);
+        setYearNames(years.map((y) => y.name));
+        setClasses(year ? await listClasses(year.id) : []);
+        if (year) setFormData((prev) => (prev.academicYear ? prev : { ...prev, academicYear: year.name }));
+      } catch (e) {
+        toast.error(errorMessage(e, 'Failed to load classes'));
+      }
+    })();
+  }, [open]);
+
+  const className = (c: SchoolClass) => text(c.name) || `Class ${c.grade_level}`;
+  const chosenClass = classes.find((c) => className(c) === formData.class);
+  const sectionChoices: { id: string; name: string }[] = ((chosenClass as any)?.sections || []).map((x: any) => ({ id: String(x.id), name: String(x.name) }));
 
   const steps = [
     {
@@ -184,13 +210,68 @@ export default function StudentForm({ open, onOpenChange, studentData, mode }: S
     setCurrentStep(prev => Math.max(prev - 1, 1));
   };
 
-  const handleSubmit = () => {
-    if (validateStep(currentStep)) {
+  const handleSubmit = async () => {
+    if (!validateStep(currentStep) || saving) return;
+    const section = sectionChoices.find((x) => x.name === formData.section);
+    if (!section) {
+      toast.error('Choose a section of this year');
+      return;
+    }
+    const gender = formData.gender === 'Male' ? 'male' : formData.gender === 'Female' ? 'female' : 'transgender';
+    const cat = formData.caste.trim().toLowerCase();
+    const social = (['general', 'sc', 'st', 'obc'] as const).find((c) => c === cat) || null;
+    const roll = parseInt(formData.rollNumber, 10);
+    setSaving(true);
+    try {
+      const student = await createStudent({
+        first_name: formData.firstName.trim(),
+        last_name: formData.lastName.trim() || null,
+        birth_date: formData.dateOfBirth,
+        gender,
+        blood_group: formData.bloodGroup || null,
+        social_category: social,
+        admission_number: formData.admissionNo.trim() || null,
+        enrolment: {
+          section_id: section.id,
+          roll_number: Number.isFinite(roll) && roll > 0 ? roll : null,
+          rte: formData.rteStatus === 'Yes',
+        },
+      });
+      const address = formData.address.trim() ? { lines: [formData.address.trim()] } : null;
+      const parents: { relation: Relation; name: string; phone: string; occupation: string }[] = [
+        { relation: 'father', name: formData.fatherName, phone: formData.fatherPhone, occupation: formData.fatherOccupation },
+        { relation: 'mother', name: formData.motherName, phone: formData.motherPhone, occupation: formData.motherOccupation },
+      ];
+      const rel = formData.relation.toLowerCase();
+      const otherRelation: Relation = rel === 'father' || rel === 'mother' || rel === 'guardian' || rel === 'grandparent' ? (rel as Relation) : rel === 'other' ? 'other' : 'guardian';
+      if (formData.guardianName.trim()) parents.push({ relation: otherRelation, name: formData.guardianName, phone: '', occupation: '' });
+      let first = true;
+      for (const p of parents) {
+        if (!p.name.trim()) continue;
+        await addGuardian(student.id, {
+          relation: p.relation,
+          is_primary: first,
+          gets_fee_messages: first,
+          guardian: {
+            ...splitName(p.name),
+            phones: p.phone.trim() ? [p.phone.trim()] : [],
+            email: first ? formData.parentEmail.trim() || null : null,
+            occupation: p.occupation.trim() || null,
+            address,
+          },
+        });
+        first = false;
+      }
       toast.success(`Student ${mode === 'add' ? 'added' : 'updated'} successfully!`);
+      onSaved?.();
       onOpenChange(false);
       setCurrentStep(1);
       setFormData(initialFormData);
       setErrors({});
+    } catch (e) {
+      toast.error(errorMessage(e, 'Failed to save student'));
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -396,8 +477,8 @@ export default function StudentForm({ open, onOpenChange, studentData, mode }: S
                     <SelectValue placeholder="Select class" />
                   </SelectTrigger>
                   <SelectContent>
-                    {Array.from({ length: 12 }, (_, i) => (
-                      <SelectItem key={i + 1} value={`Class ${i + 1}`}>Class {i + 1}</SelectItem>
+                    {classes.map((c) => (
+                      <SelectItem key={c.id} value={className(c)}>{className(c)}</SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
@@ -415,8 +496,8 @@ export default function StudentForm({ open, onOpenChange, studentData, mode }: S
                     <SelectValue placeholder="Select section" />
                   </SelectTrigger>
                   <SelectContent>
-                    {['A', 'B', 'C', 'D', 'E'].map(section => (
-                      <SelectItem key={section} value={section}>Section {section}</SelectItem>
+                    {sectionChoices.map(section => (
+                      <SelectItem key={section.id} value={section.name}>Section {section.name}</SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
@@ -434,9 +515,9 @@ export default function StudentForm({ open, onOpenChange, studentData, mode }: S
                     <SelectValue placeholder="Select year" />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="2024-25">2024-25</SelectItem>
-                    <SelectItem value="2023-24">2023-24</SelectItem>
-                    <SelectItem value="2022-23">2022-23</SelectItem>
+                    {yearNames.map((y) => (
+                      <SelectItem key={y} value={y}>{y}</SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
                 {errors.academicYear && <p className="text-red-500 text-sm flex items-center gap-1">
@@ -498,7 +579,7 @@ export default function StudentForm({ open, onOpenChange, studentData, mode }: S
                   id="fatherPhone"
                   value={formData.fatherPhone}
                   onChange={(e) => handleInputChange('fatherPhone', e.target.value)}
-                  placeholder="+1 (555) 123-4567"
+                  placeholder="98290 41111"
                   className={`h-11 border-gray-200 focus:border-primary transition-colors font-mono ${
                     errors.fatherPhone ? 'border-red-500 focus:border-red-500' : ''
                   }`}
@@ -510,7 +591,7 @@ export default function StudentForm({ open, onOpenChange, studentData, mode }: S
                   id="motherPhone"
                   value={formData.motherPhone}
                   onChange={(e) => handleInputChange('motherPhone', e.target.value)}
-                  placeholder="+1 (555) 123-4567"
+                  placeholder="98290 41111"
                   className="h-11 border-gray-200 focus:border-primary transition-colors font-mono"
                 />
               </div>

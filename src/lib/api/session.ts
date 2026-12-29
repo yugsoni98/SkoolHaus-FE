@@ -74,35 +74,51 @@ export interface LegacyUser {
 
 const can = (p: MyPermissions, code: string) => Object.prototype.hasOwnProperty.call(p.codes, code);
 
-/** Old module name → [read code, manage code, the switchable module it needs]. */
-const MODULES: Array<[string, string, string | null, string?]> = [
-  ["Institute Management", "platform.school.read", "platform.school.manage"],
-  ["Role Management", "access.role.read", "access.role.manage"],
-  ["Academic Year", "academic.year.read", "academic.year.manage"],
-  ["students", "people.student.read", "people.student.manage"],
-  ["teachers", "people.staff.read", "people.staff.manage"],
-  ["School Course", "academic.structure.read", "academic.structure.manage"],
-  ["Section", "academic.structure.read", "academic.structure.manage"],
-  ["Subject", "academic.subject.read", "academic.subject.manage"],
-  ["exams", "exams.read", "exams.plan.manage", "exams"],
-  ["finance", "fees.invoice.read", "fees.structure.manage", "fees"],
-  ["reports", "fees.report.read", null, "fees"],
-  ["timetable", "timetable.read", "timetable.manage", "timetable"],
-  ["attendance", "attendance.read", "attendance.mark", "attendance"],
-  ["settings", "platform.setting.read", "platform.setting.manage"],
+/**
+ * Old module name, the new read and manage codes, the switchable module it needs, and the
+ * old sub-module ids and nouns for add, view, edit and delete. The screens check these ids
+ * or names, so they are kept exactly as the old backend sent them.
+ */
+const MODULES: Array<{
+  name: string;
+  read: string;
+  manage: string | null;
+  needs?: string;
+  ids?: [number, number, number, number];
+  noun?: string;
+}> = [
+  { name: "Institute Management", read: "platform.school.read", manage: "platform.school.manage", ids: [1, 2, 3, 4], noun: "Institute" },
+  { name: "Role Management", read: "access.role.read", manage: "access.role.manage", ids: [5, 6, 7, 8], noun: "Role" },
+  { name: "Academic Year", read: "academic.year.read", manage: "academic.year.manage", ids: [13, 14, 15, 16], noun: "Academic Year" },
+  { name: "School Course", read: "academic.structure.read", manage: "academic.structure.manage", ids: [18, 19, 20, 21], noun: "Course" },
+  { name: "Section", read: "academic.structure.read", manage: "academic.structure.manage", ids: [22, 23, 24, 25], noun: "Section" },
+  { name: "Subject", read: "academic.subject.read", manage: "academic.subject.manage", noun: "Subject" },
+  { name: "students", read: "people.student.read", manage: "people.student.manage", noun: "Student" },
+  { name: "teachers", read: "people.staff.read", manage: "people.staff.manage", noun: "Staff" },
+  { name: "guardians", read: "people.guardian.read", manage: "people.guardian.manage", noun: "Guardian" },
+  { name: "admissions", read: "admissions.application.read", manage: "admissions.application.manage", noun: "Application" },
+  { name: "exams", read: "exams.read", manage: "exams.plan.manage", needs: "exams", noun: "Exam" },
+  { name: "finance", read: "fees.invoice.read", manage: "fees.structure.manage", needs: "fees", noun: "Fee" },
+  { name: "reports", read: "fees.report.read", manage: null, needs: "fees", noun: "Report" },
+  { name: "timetable", read: "timetable.read", manage: "timetable.manage", needs: "timetable", noun: "Timetable" },
+  { name: "attendance", read: "attendance.read", manage: "attendance.mark", needs: "attendance", noun: "Attendance" },
+  { name: "settings", read: "platform.setting.read", manage: "platform.setting.manage", noun: "Setting" },
 ];
 
 export function legacyPermissions(p: MyPermissions, modulesOn: string[] = []): LegacyModule[] {
-  const out: LegacyModule[] = [{ module_id: "dashboard", module_name: "dashboard", sub_modules: [{ id: 2, name: "View" }] }];
-  for (const [name, read, manage, needs] of MODULES) {
-    if (needs && !modulesOn.includes(needs)) continue;
-    if (!can(p, read) && !(manage && can(p, manage))) continue;
-    const subs = [{ id: 2, name: "View" }];
-    if (manage && can(p, manage)) {
-      subs.push({ id: 1, name: "Add" }, { id: 3, name: "Edit" }, { id: 4, name: "Delete" });
-      if (name === "Academic Year") subs.push({ id: 17, name: "Set Current Academic Year" });
+  const out: LegacyModule[] = [{ module_id: "dashboard", module_name: "dashboard", sub_modules: [{ id: 0, name: "View" }] }];
+  for (const m of MODULES) {
+    if (m.needs && !modulesOn.includes(m.needs)) continue;
+    const manage = !!m.manage && can(p, m.manage);
+    if (!can(p, m.read) && !manage) continue;
+    const [add, view, edit, del] = m.ids || [0, 0, 0, 0];
+    const noun = m.noun || m.name;
+    const subs = [{ id: view, name: `View ${noun}` }];
+    if (manage) {
+      subs.push({ id: add, name: `Add ${noun}` }, { id: edit, name: `Edit ${noun}` }, { id: del, name: `Delete ${noun}` });
+      if (m.name === "Academic Year") subs.push({ id: 17, name: "Set Current Academic Year" });
     }
-    out.push({ module_id: name, module_name: name, sub_modules: subs });
+    out.push({ module_id: m.name, module_name: m.name, sub_modules: subs.filter((x) => x.id || !m.ids) });
   }
   return out;
 }

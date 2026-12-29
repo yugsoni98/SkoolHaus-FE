@@ -1,4 +1,7 @@
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect, useCallback } from "react";
+import { listStudents, studentGuardians, importStudents, IMPORT_SAMPLE } from "../lib/api/people";
+import { listYears, listClasses, activeYear, text } from "../lib/api/academic";
+import { errorMessage } from "../lib/api/client";
 import { motion, AnimatePresence } from "motion/react";
 import { 
   Users, 
@@ -40,103 +43,89 @@ import { toast } from "sonner@2.0.3";
 import StudentForm from "./StudentForm";
 
 // Mock data for students
-const mockStudents = [
-  {
-    id: "STU001",
-    admissionNo: "2024001",
-    name: "Emma Rodriguez",
-    class: "Class 10",
-    section: "A",
-    academicYear: "2024-25",
-    dateOfBirth: "2009-03-15",
-    gender: "Female",
-    bloodGroup: "O+",
-    address: "123 Oak Street, Springfield, IL 62701",
-    father: "Carlos Rodriguez",
-    mother: "Maria Rodriguez",
-    guardian: "",
-    parentEmail: "carlos.rodriguez@email.com",
-    phone: "+1 (555) 123-4567",
-    status: "Active",
-    profileImage: "",
-    subjects: ["Mathematics", "Physics", "Chemistry", "Biology", "English"],
-    attendance: 92,
-    fees: { total: 5000, paid: 3500, pending: 1500 }
-  },
-  {
-    id: "STU002", 
-    admissionNo: "2024002",
-    name: "James Chen",
-    class: "Class 10",
-    section: "B",
-    academicYear: "2024-25",
-    dateOfBirth: "2009-07-22",
-    gender: "Male",
-    bloodGroup: "A+",
-    address: "456 Pine Avenue, Springfield, IL 62702",
-    father: "David Chen",
-    mother: "Lisa Chen",
-    guardian: "",
-    parentEmail: "david.chen@email.com",
-    phone: "+1 (555) 234-5678",
-    status: "Active",
-    profileImage: "",
-    subjects: ["Mathematics", "Physics", "Chemistry", "Computer Science", "English"],
-    attendance: 95,
-    fees: { total: 5000, paid: 5000, pending: 0 }
-  },
-  {
-    id: "STU003",
-    admissionNo: "2023156",
-    name: "Sophia Patel",
-    class: "Class 12",
-    section: "A",
-    academicYear: "2024-25",
-    dateOfBirth: "2007-11-08",
-    gender: "Female",
-    bloodGroup: "B+",
-    address: "789 Elm Drive, Springfield, IL 62703",
-    father: "Raj Patel",
-    mother: "Priya Patel",
-    guardian: "",
-    parentEmail: "raj.patel@email.com",
-    phone: "+1 (555) 345-6789",
-    status: "Active",
-    profileImage: "",
-    subjects: ["Mathematics", "Physics", "Chemistry", "Biology", "English"],
-    attendance: 88,
-    fees: { total: 6000, paid: 4000, pending: 2000 }
-  },
-  {
-    id: "STU004",
-    admissionNo: "2023089",
-    name: "Marcus Johnson",
-    class: "Class 11",
-    section: "B",
-    academicYear: "2024-25",
-    dateOfBirth: "2008-05-14",
-    gender: "Male",
-    bloodGroup: "O-",
-    address: "321 Maple Street, Springfield, IL 62704",
-    father: "Michael Johnson",
-    mother: "Angela Johnson",
-    guardian: "",
-    parentEmail: "michael.johnson@email.com",
-    phone: "+1 (555) 456-7890",
-    status: "Alumni",
-    profileImage: "",
-    subjects: ["Mathematics", "Physics", "Chemistry", "Economics", "English"],
-    attendance: 91,
-    fees: { total: 5500, paid: 5500, pending: 0 }
-  }
-];
+interface StudentView {
+  id: string;
+  admissionNo: string;
+  name: string;
+  class: string;
+  section: string;
+  academicYear: string;
+  dateOfBirth: string;
+  gender: string;
+  bloodGroup: string;
+  address: string;
+  father: string;
+  mother: string;
+  guardian: string;
+  parentEmail: string;
+  phone: string;
+  status: string;
+  profileImage: string;
+  subjects: string[];
+  attendance: number;
+  fees: { total: number; paid: number; pending: number };
+  _guardiansLoaded?: boolean;
+}
 
 interface StudentManagementProps {
   onBack?: () => void;
 }
 
 export default function StudentManagement({ onBack }: StudentManagementProps) {
-  const [students, setStudents] = useState(mockStudents);
+  const [students, setStudents] = useState<StudentView[]>([]);
+  const [classNames, setClassNames] = useState<string[]>([]);
+  const [sectionNames, setSectionNames] = useState<string[]>([]);
+  const [yearNames, setYearNames] = useState<string[]>([]);
+
+  // Students of the current school, with their class and section from this year's structure
+  const loadStudents = useCallback(async () => {
+    try {
+      const [rows, years] = await Promise.all([listStudents(), listYears()]);
+      const year = years.find((y) => y.status === 'active') || null;
+      const classes = year ? await listClasses(year.id) : [];
+      const sectionInfo = new Map<string, { cls: string; sec: string }>();
+      for (const c of classes) {
+        for (const x of ((c as any).sections || []) as any[]) {
+          sectionInfo.set(String(x.id), { cls: text(c.name) || `Class ${c.grade_level}`, sec: String(x.name) });
+        }
+      }
+      const statusLabel = (st: string) =>
+        st === 'enrolled' ? 'Active' : st === 'passed_out' || st === 'alumni' ? 'Alumni' : st === 'left' || st === 'transferred' ? 'Transferred' : 'Active';
+      const mapped: StudentView[] = rows.map((r) => {
+        const info = r.section_id ? sectionInfo.get(String(r.section_id)) : undefined;
+        return {
+          id: String(r.id),
+          admissionNo: String(r.admission_number || ''),
+          name: String(r.name || ''),
+          class: info?.cls || '',
+          section: info?.sec || '',
+          academicYear: year?.name || '',
+          dateOfBirth: String(r.birth_date || ''),
+          gender: r.gender ? r.gender.charAt(0).toUpperCase() + r.gender.slice(1) : '',
+          bloodGroup: '',
+          address: '',
+          father: '',
+          mother: '',
+          guardian: '',
+          parentEmail: '',
+          phone: '',
+          status: statusLabel(r.status),
+          profileImage: '',
+          subjects: [] as string[],
+          attendance: 0,
+          fees: { total: 0, paid: 0, pending: 0 },
+        };
+      });
+      setStudents(mapped);
+      setClassNames(Array.from(new Set(mapped.map((m) => m.class).filter(Boolean))));
+      setSectionNames(Array.from(new Set(mapped.map((m) => m.section).filter(Boolean))).sort());
+      setYearNames(years.map((y) => y.name));
+    } catch (e) {
+      toast.error(errorMessage(e, 'Failed to load students'));
+    }
+  }, []);
+
+  useEffect(() => { void loadStudents(); }, [loadStudents]);
   const [searchTerm, setSearchTerm] = useState("");
   const [filterOpen, setFilterOpen] = useState(false);
   const [selectedClass, setSelectedClass] = useState("all");
@@ -181,9 +170,40 @@ export default function StudentManagement({ onBack }: StudentManagementProps) {
     currentPage * itemsPerPage
   );
 
+  // Parents' names and phone numbers for the students on this page
+  useEffect(() => {
+    const missing = paginatedStudents.filter((st) => !st.father && !st.mother && !st.guardian && !st._guardiansLoaded);
+    if (!missing.length) return;
+    let cancelled = false;
+    (async () => {
+      const found = await Promise.all(missing.map(async (st) => ({ id: st.id, list: await studentGuardians(st.id).catch(() => []) })));
+      if (cancelled) return;
+      setStudents((prev) => prev.map((st) => {
+        const g = found.find((f) => f.id === st.id);
+        if (!g) return st;
+        const by = (rel: string) => g.list.find((x) => x.relation === rel);
+        const nameOf = (x?: { first_name: string; last_name: string | null }) => (x ? [x.first_name, x.last_name].filter(Boolean).join(' ') : '');
+        const primary = g.list.find((x) => x.is_primary) || g.list[0];
+        const other = g.list.find((x) => x.relation !== 'father' && x.relation !== 'mother');
+        return {
+          ...st,
+          father: nameOf(by('father')),
+          mother: nameOf(by('mother')),
+          guardian: nameOf(other),
+          parentEmail: primary?.email || '',
+          phone: primary?.phones?.[0] || '',
+          _guardiansLoaded: true,
+        };
+      }));
+    })();
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentPage, students.length, searchTerm, selectedClass, selectedSection, selectedStatus, selectedYear]);
+
   const handleDelete = (studentId: string) => {
-    setStudents(students.filter(s => s.id !== studentId));
-    toast.success("Student deleted successfully");
+    // A student's record is kept; leaving the school is recorded with a transfer certificate.
+    void studentId;
+    toast.error("Students can't be deleted. Record that they left with a transfer certificate instead.");
   };
 
   const toggleCardExpansion = (studentId: string) => {
@@ -209,30 +229,57 @@ export default function StudentManagement({ onBack }: StudentManagementProps) {
     fileInputRef.current?.click();
   };
 
-  const handleFileUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
-    if (file) {
-      setUploadStep(2);
-      setUploadProgress(0);
-      
-      // Simulate file processing
-      const interval = setInterval(() => {
-        setUploadProgress(prev => {
-          if (prev >= 100) {
-            clearInterval(interval);
-            setUploadStep(3);
-            setTimeout(() => {
-              toast.success(`File "${file.name}" uploaded successfully!`);
-              setShowBulkUpload(false);
-              setUploadStep(1);
-              setUploadProgress(0);
-            }, 1000);
-            return 100;
-          }
-          return prev + 10;
-        });
-      }, 200);
+    event.target.value = '';
+    if (!file) return;
+    if (!/\.csv$/i.test(file.name)) {
+      toast.error('Save the sheet as CSV first, then upload that file');
+      return;
     }
+    setUploadStep(2);
+    setUploadProgress(10);
+    const fail = (msg: string) => {
+      toast.error(msg);
+      setUploadStep(1);
+      setUploadProgress(0);
+    };
+    try {
+      const year = await activeYear();
+      if (!year) return fail('Set up an active academic year first');
+      const csv = await file.text();
+      setUploadProgress(40);
+      const checked = await importStudents(year.id, csv, true);
+      if (checked.error_count > 0) {
+        const first = checked.errors[0] as any;
+        const where = first?.line ? `Line ${first.line}: ` : '';
+        const what = Array.isArray(first?.problems) ? first.problems.join(', ') : first?.message || 'check the file';
+        return fail(`${checked.error_count} row(s) need fixing. ${where}${what}`);
+      }
+      setUploadProgress(70);
+      const saved = await importStudents(year.id, csv, false);
+      setUploadProgress(100);
+      setUploadStep(3);
+      toast.success(`${saved.saved} students imported from "${file.name}"`);
+      void loadStudents();
+      setTimeout(() => {
+        setShowBulkUpload(false);
+        setUploadStep(1);
+        setUploadProgress(0);
+      }, 1000);
+    } catch (e) {
+      fail(errorMessage(e, 'Upload failed'));
+    }
+  };
+
+  const downloadSample = () => {
+    const url = URL.createObjectURL(new Blob([IMPORT_SAMPLE], { type: 'text/csv' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'students-sample.csv';
+    a.click();
+    URL.revokeObjectURL(url);
+    toast.info("Sample file downloaded!");
   };
 
   const resetFilters = () => {
@@ -338,7 +385,7 @@ export default function StudentManagement({ onBack }: StudentManagementProps) {
             <div className="flex items-center justify-between">
               <div>
                 <p className="text-sm font-medium text-gray-600">Pending Fees</p>
-                <p className="text-2xl font-semibold text-gray-900 mt-2">${pendingFees.toLocaleString()}</p>
+                <p className="text-2xl font-semibold text-gray-900 mt-2">₹{pendingFees.toLocaleString("en-IN")}</p>
               </div>
               <div className="w-12 h-12 bg-amber-50 rounded-xl flex items-center justify-center">
                 <DollarSign className="w-6 h-6 text-amber-600" />
@@ -404,8 +451,9 @@ export default function StudentManagement({ onBack }: StudentManagementProps) {
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="all">All Years</SelectItem>
-                    <SelectItem value="2024-25">2024-25</SelectItem>
-                    <SelectItem value="2023-24">2023-24</SelectItem>
+                    {yearNames.map((y) => (
+                      <SelectItem key={y} value={y}>{y}</SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
               </div>
@@ -418,9 +466,9 @@ export default function StudentManagement({ onBack }: StudentManagementProps) {
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="all">All Classes</SelectItem>
-                    <SelectItem value="Class 10">Class 10</SelectItem>
-                    <SelectItem value="Class 11">Class 11</SelectItem>
-                    <SelectItem value="Class 12">Class 12</SelectItem>
+                    {classNames.map((c) => (
+                      <SelectItem key={c} value={c}>{c}</SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
               </div>
@@ -435,9 +483,9 @@ export default function StudentManagement({ onBack }: StudentManagementProps) {
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="all">All Sections</SelectItem>
-                    <SelectItem value="A">Section A</SelectItem>
-                    <SelectItem value="B">Section B</SelectItem>
-                    <SelectItem value="C">Section C</SelectItem>
+                    {sectionNames.map((x) => (
+                      <SelectItem key={x} value={x}>Section {x}</SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
               </div>
@@ -963,7 +1011,7 @@ export default function StudentManagement({ onBack }: StudentManagementProps) {
               Bulk Upload Students
             </DialogTitle>
             <DialogDescription>
-              Upload multiple student records using CSV or Excel file
+              Upload multiple student records using a CSV file
             </DialogDescription>
           </DialogHeader>
           
@@ -976,13 +1024,13 @@ export default function StudentManagement({ onBack }: StudentManagementProps) {
                 >
                   <Upload className="w-12 h-12 text-gray-400 mx-auto mb-4" />
                   <p className="text-gray-700 font-medium mb-2">Click to upload or drag and drop</p>
-                  <p className="text-sm text-gray-500">CSV, Excel files supported • Max 10MB</p>
+                  <p className="text-sm text-gray-500">CSV files supported • Max 2MB</p>
                 </div>
                 
                 <Button 
                   variant="outline" 
                   className="w-full border-gray-200 hover:border-primary hover:text-primary"
-                  onClick={() => toast.info("Sample file downloaded!")}
+                  onClick={downloadSample}
                 >
                   <Download className="w-4 h-4 mr-2" />
                   Download Sample File
@@ -1022,7 +1070,7 @@ export default function StudentManagement({ onBack }: StudentManagementProps) {
           <input
             ref={fileInputRef}
             type="file"
-            accept=".csv,.xlsx,.xls"
+            accept=".csv"
             onChange={handleFileUpload}
             className="hidden"
           />
@@ -1034,6 +1082,7 @@ export default function StudentManagement({ onBack }: StudentManagementProps) {
         open={showAddStudent}
         onOpenChange={setShowAddStudent}
         mode="add"
+        onSaved={() => { void loadStudents(); }}
       />
     </div>
   );

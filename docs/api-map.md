@@ -1,8 +1,9 @@
 # Old backend calls and their new /api/v1 endpoints
 
 F0 moved sign-in, two-step codes, choosing an organisation, password reset, password change,
-logout and token refresh onto `src/lib/api/`. Every screen below still calls the old path and
-moves over in F1, one screen at a time, keeping its look as it is.
+logout and token refresh onto `src/lib/api/`. F1 moved every screen below onto the new
+endpoints, keeping its look as it is, and added Staff, Parents and Admissions screens in the
+same look. Rows marked F1 are done.
 
 | Old call | Used in | New endpoint | What changes |
 |---|---|---|---|
@@ -10,20 +11,26 @@ moves over in F1, one screen at a time, keeping its look as it is.
 | `/auth/logout` | App | `POST /auth/logout` | Done in F0. Ends the refresh cookie too. |
 | `/auth/change_password` | PasswordReset | `POST /me/password` | Done in F0. `current_password`, `new_password`. |
 | (none: the forgot-password form was simulated) | ForgotPasswordModal | `POST /auth/password/reset/request`, then `/auth/password/reset/confirm` | Done in F0. A code is sent, then a new password is set with it. |
-| `/academic_year/get_acadmic_year` | AcademicYearManagement, Header, ModernHeader | `GET /academic/years?school_id=` | F1. A list of years with `status` (`draft`, `active`, `closed`) and terms. |
-| `/academic_year/add_academic_year` | AcademicYearManagement, AcademicYearSetupWizard | `POST /academic/years` | F1. `school_id`, `name`, `start_date`, `end_date`, `board`. |
-| `/academic_year/set_current_academic_year` | ModernHeader | `POST /academic/years/{id}/activate` | F1. Only one active year per school. |
-| `/course/get_course`, `/course/course_dd` | ClassManagement, SectionManagement, SubjectManagement | `GET /academic/classes?year_id=` or `GET /academic/structure?year_id=` | F1. A course is a class; the structure call returns classes with their sections. |
-| `/course/create` | ClassManagement | `POST /academic/classes` (or `/academic/classes/preset` for a range) | F1. |
-| `/course/get_section`, `/course/section_dd` | SectionManagement, SubjectManagement | `GET /academic/sections?year_id=&class_id=` | F1. |
-| `/course/add_section` | SectionManagement | `POST /academic/sections` | F1. |
-| `/subject/add_subjects` | SubjectManagement | `POST /academic/subjects`, `PUT /academic/classes/{id}/plan` | F1. Subjects belong to the school; the class plan says which a class takes. |
-| `/institute/get_institutes` | InstituteCards | `GET /platform/schools` | F1. Paged with `cursor`. |
-| `/institute/add_institute` | InstituteCards | `POST /platform/schools` | F1. |
-| `/institute/get_modules`, `/institute/get_institute_modules` | InstituteCards | `GET /system/modules`, `GET /me/modules` | F1. Modules are part of the code now. |
+| `/academic_year/get_acadmic_year` | AcademicYearManagement, Header, ModernHeader | `GET /academic/years?school_id=` | Done in F1. A list of years with `status` (`draft`, `active`, `closed`) and terms. |
+| `/academic_year/add_academic_year` | AcademicYearManagement, AcademicYearSetupWizard | `POST /academic/years` | Done in F1. `school_id`, `name`, `start_date`, `end_date`, `board`. |
+| `/academic_year/set_current_academic_year` | ModernHeader | `POST /academic/years/{id}/activate` | Done in F1. Only one active year per school. |
+| `/course/get_course`, `/course/course_dd` | ClassManagement, SectionManagement, SubjectManagement | `GET /academic/classes?year_id=` or `GET /academic/structure?year_id=` | Done in F1. A course is a class; the structure call returns classes with their sections. |
+| `/course/create` | ClassManagement | `POST /academic/classes` (or `/academic/classes/preset` for a range) | Done in F1. |
+| `/course/get_section`, `/course/section_dd` | SectionManagement, SubjectManagement | `GET /academic/sections?year_id=&class_id=` | Done in F1. |
+| `/course/add_section` | SectionManagement | `POST /academic/sections` | Done in F1. |
+| `/subject/add_subjects` | SubjectManagement | `POST /academic/subjects`, `PUT /academic/classes/{id}/plan` | Done in F1. Subjects belong to the school; the class plan says which a class takes. |
+| `/institute/get_institutes` | InstituteCards | `GET /platform/schools` | Done in F1. Paged with `cursor`. |
+| `/institute/add_institute` | InstituteCards | `POST /platform/schools` | Done in F1. |
+| `/institute/get_modules`, `/institute/get_institute_modules` | InstituteCards | `GET /system/modules`, `GET /me/modules` | Done in F1. Modules are part of the code now. |
 | `/institute/add_module`, `/institute/add_sub_module`, `/institute/get_sub_modules` | (api file only) | none | Modules can't be made from the screen any more, so these go. Switching one on or off for a school is `PUT /platform/schools/{id}/modules/{key}`. |
-| `/institute/get_roles`, `/institute/add_role` | RoleManagement | `GET /access/roles`, `POST /access/roles` | F1. |
-| `/institute/get_role_permissions` | RoleManagement | `GET /access/permissions` plus the role's own `permissions` | F1. Permissions are codes such as `fees.invoice.read`. |
+| `/institute/get_roles`, `/institute/add_role` | RoleManagement | `GET /access/roles`, `POST /access/roles` | Done in F1. |
+| `/institute/get_role_permissions` | RoleManagement | `GET /access/permissions` plus the role's own `permissions` | Done in F1. Permissions are codes such as `fees.invoice.read`. |
+| (none: the list was sample data) | StudentManagement | `GET /people/students?school_id=`, `GET /people/students/{id}/guardians` | Done in F1. Parents are read for the students on the page shown. Students can't be deleted; leaving is recorded with a transfer certificate. |
+| (none: the form only showed a message) | StudentForm | `POST /people/students` with `enrolment`, then `POST /people/students/{id}/guardians` | Done in F1. Religion, previous school, medical notes and other notes aren't saved yet. "Other" gender is sent as transgender, the UDISE+ term. |
+| (none: the upload was simulated) | StudentManagement bulk upload | `POST /people/import?year_id=&check_only=true`, then `check_only=false` | Done in F1. CSV only. Every row is saved or none. |
+| (new) | StaffManagement (sidebar "HR") | `POST /identity/accounts` (sends a sign-in invite), then `POST /people/staff`; `GET /people/staff`, `PATCH /people/staff/{id}` | Added in F1. |
+| (new) | GuardianManagement (sidebar "Parents") | `GET /people/guardians?phone=`, the guardians of each student in a section, `POST /people/guardians/{id}/invite` | Added in F1. |
+| (new) | AdmissionsManagement (sidebar "Admissions") | `/admissions/cycles`, `/cycles/{id}/seats`, `/enquiries`, `/applications`, `/applications/{id}/status`, `/applications/{id}/enrol` | Added in F1. |
 
 ## How a call is made now
 

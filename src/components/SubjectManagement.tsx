@@ -1,5 +1,7 @@
 import React, { useState } from "react";
-import { apiFetch } from "../utils/api";
+import { toast } from "sonner";
+import { errorMessage } from "../lib/api/client";
+import { activeYear, addSubjectToClass, createSubject, getPlan, listClasses, listSubjects, text, updateSubject } from "../lib/api/academic";
 import { motion } from "motion/react";
 import {
   MoreHorizontal,
@@ -288,7 +290,47 @@ export default function SubjectManagement({ sub_modules }: { sub_modules?: any[]
     },
   ];
 
-  const [subjects, setSubjects] = useState<Subject[]>(dummySubjects);
+  const [subjects, setSubjects] = useState<Subject[]>([]);
+
+  // Subjects belong to the school; each class's plan says which classes and sections take one.
+  const loadSubjects = React.useCallback(async () => {
+    try {
+      const [all, year] = await Promise.all([listSubjects(), activeYear()]);
+      const classes = year ? await listClasses(year.id) : [];
+      const plans = await Promise.all(classes.map(async (c) => ({ c, plan: await getPlan(c.id).catch(() => null) })));
+      const items: Subject[] = all
+        .filter((sub) => plans.some(({ plan }) => plan?.lines?.some((l) => l.subject_id === sub.id)))
+        .map((sub) => {
+          const uses = plans.flatMap(({ c, plan }) => (plan?.lines || []).filter((l) => l.subject_id === sub.id).map((l) => ({ c, l })));
+          const sections = uses.flatMap(({ c, l }) => {
+            const secs: any[] = Array.isArray((c as any).sections) ? (c as any).sections : [];
+            return secs.filter((x) => !l.section_ids?.length || l.section_ids.includes(String(x.id))).map((x) => String(x.name));
+          });
+          const optional = uses.some(({ l }) => l.requirement === 'elective');
+          return {
+            id: String(sub.id),
+            subjectName: text(sub.name),
+            subjectCode: sub.code,
+            subjectType: optional ? 'Optional Theory' : 'Mandatory Theory',
+            course: uses.map(({ c }) => text(c.name)).join(', '),
+            sections: Array.from(new Set(sections)),
+            academicYear: year?.name || '',
+            status: sub.status === 'retired' ? 'Inactive' : 'Active',
+            teachers: [],
+            enrolledCount: 0,
+            createdBy: '',
+            updatedBy: '',
+            createdAt: '',
+            updatedAt: '',
+          } as Subject;
+        });
+      setSubjects(items);
+    } catch (e) {
+      toast.error(errorMessage(e, 'Failed to load subjects'));
+    }
+  }, []);
+
+  React.useEffect(() => { void loadSubjects(); }, [loadSubjects]);
 
   // Dialog state
   const [selected, setSelected] = useState<Subject | null>(null);
@@ -323,58 +365,65 @@ export default function SubjectManagement({ sub_modules }: { sub_modules?: any[]
     setRosterOpen(true);
   };
 
-  const saveEdit = () => {
+  const saveEdit = async () => {
     if (!selected) return;
-    setSubjects((prev) =>
-      prev.map((it) =>
-        it.id === selected.id
-          ? {
-            ...it,
-            subjectName: editDraft.subjectName ?? it.subjectName,
-            subjectCode: editDraft.subjectCode ?? it.subjectCode,
-            subjectType: (editDraft.subjectType as Subject["subjectType"]) ?? it.subjectType,
-            status: (editDraft.status as Subject["status"]) ?? it.status,
-          }
-          : it
-      )
-    );
-    setEditOpen(false);
+    try {
+      await updateSubject(selected.id, {
+        name: { en: String(editDraft.subjectName ?? selected.subjectName) },
+        status: (editDraft.status ?? selected.status) === 'Inactive' ? 'retired' : 'active',
+      });
+      toast.success('Subject updated successfully');
+      setEditOpen(false);
+      await loadSubjects();
+    } catch (e) {
+      toast.error(errorMessage(e, 'Failed to update subject'));
+    }
   };
 
-  const confirmDelete = () => {
+  const confirmDelete = async () => {
     if (!deleteId) return;
-    setSubjects((prev) => prev.filter((s) => s.id !== deleteId));
-    setDeleteId(null);
+    // Subjects are retired, not deleted, so past marks and timetables keep their subject.
+    try {
+      await updateSubject(deleteId, { status: 'retired' });
+      toast.success('Subject retired');
+      await loadSubjects();
+    } catch (e) {
+      toast.error(errorMessage(e, 'Failed to remove subject'));
+    } finally {
+      setDeleteId(null);
+    }
   };
 
   // Add Subject state and handler
   const [addDraft, setAddDraft] = useState<Partial<Subject>>({ status: 'Active', sections: [], course: '' });
-  const [courseOptions, setCourseOptions] = useState<Array<{ id: number; name: string }>>([]);
-  const [selectedCourseIds, setSelectedCourseIds] = useState<number[]>([]);
-  type SectionItem = { id: number; name: string; course_id: number; course_name: string };
+  const [courseOptions, setCourseOptions] = useState<Array<{ id: string; name: string }>>([]);
+  const [selectedCourseIds, setSelectedCourseIds] = useState<string[]>([]);
+  type SectionItem = { id: string; name: string; course_id: string; course_name: string };
   const [sectionOptions, setSectionOptions] = useState<SectionItem[]>([]);
   // Track selected sections per-course using composite keys
   const [selectedSectionKeys, setSelectedSectionKeys] = useState<string[]>([]);
 
-  // Load courses from API
+  // Classes of the current year, with their sections
+  const [classCache, setClassCache] = useState<Array<{ id: string; name: string; sections: Array<{ id: string; name: string }> }>>([]);
   React.useEffect(() => {
-    const base = ((import.meta as any)?.env?.VITE_API_BASE_URL) || '';
-    apiFetch(`${base}/course/course_dd`, {
-      headers: {
-        'accept': 'application/json',
-      },
-    })
-      .then((res) => res.json())
-      .then((data) => {
-        const courses = Array.isArray(data?.courses) ? data.courses : [];
-        setCourseOptions(courses);
-      })
-      .catch(() => {
+    (async () => {
+      try {
+        const year = await activeYear();
+        const list = year ? await listClasses(year.id) : [];
+        const mapped = list.map((c) => ({
+          id: String(c.id),
+          name: text(c.name) || `Class ${c.grade_level}`,
+          sections: (Array.isArray((c as any).sections) ? (c as any).sections : []).map((x: any) => ({ id: String(x.id), name: String(x.name) })),
+        }));
+        setClassCache(mapped);
+        setCourseOptions(mapped.map((c) => ({ id: c.id, name: c.name })));
+      } catch {
         // silent fail; keep empty options
-      });
+      }
+    })();
   }, []);
 
-  // Load sections when selected courses change
+  // Sections of the classes picked
   React.useEffect(() => {
     // Reset sections when no courses are selected
     if (selectedCourseIds.length === 0) {
@@ -383,44 +432,23 @@ export default function SubjectManagement({ sub_modules }: { sub_modules?: any[]
       setAddDraft((d) => ({ ...d, sections: [] }));
       return;
     }
-    const base = ((import.meta as any)?.env?.VITE_API_BASE_URL) || '';
-    apiFetch(`${base}/course/section_dd`, {
-      method: 'POST',
-      headers: {
-        'accept': 'application/json',
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ course_ids: selectedCourseIds }),
-    })
-      .then((res) => res.json())
-      .then((data) => {
-        const list = Array.isArray(data?.all_sections) ? data.all_sections : [];
-        setSectionOptions(
-          list.map((s: any) => ({
-            id: Number(s.id),
-            name: String(s.name),
-            course_id: Number(s.course_id),
-            course_name: String(s.course_name),
-          }))
-        );
-        // If non-optional, auto-select all
-        const isOptional = (addDraft.subjectType === 'Optional Theory') || (addDraft.subjectType === 'Optional Practical');
-        if (!isOptional) {
-          // Auto-select all per course
-          setSelectedSectionKeys(list.map((s: any) => `${s.course_id}:${String(s.name)}`));
-          setAddDraft((d) => ({ ...d, sections: list.map((s: any) => String(s.name)) }));
-        } else {
-          // Clear selection when switching courses for optional to avoid stale items not in current options
-          setSelectedSectionKeys((prev) => prev.filter((key) => {
-            const [cid, name] = key.split(':');
-            return list.some((s: any) => String(s.course_id) === cid && String(s.name) === name);
-          }));
-        }
-      })
-      .catch(() => {
-        setSectionOptions([]);
-      });
-  }, [selectedCourseIds]);
+    const list: SectionItem[] = classCache
+      .filter((c) => selectedCourseIds.includes(c.id))
+      .flatMap((c) => c.sections.map((x) => ({ id: x.id, name: x.name, course_id: c.id, course_name: c.name })));
+    setSectionOptions(list);
+    // If non-optional, auto-select all
+    const isOptional = (addDraft.subjectType === 'Optional Theory') || (addDraft.subjectType === 'Optional Practical');
+    if (!isOptional) {
+      setSelectedSectionKeys(list.map((x) => `${x.course_id}:${x.name}`));
+      setAddDraft((d) => ({ ...d, sections: list.map((x) => x.name) }));
+    } else {
+      // Clear selection when switching courses for optional to avoid stale items not in current options
+      setSelectedSectionKeys((prev) => prev.filter((key) => {
+        const [cid, name] = key.split(':');
+        return list.some((x) => x.course_id === cid && x.name === name);
+      }));
+    }
+  }, [selectedCourseIds, classCache]);
 
   // Reset sections when type changes (hide for mandatory)
   React.useEffect(() => {
@@ -437,74 +465,24 @@ export default function SubjectManagement({ sub_modules }: { sub_modules?: any[]
     if (!name || !type || selectedCourseIds.length === 0) return;
     // Sections: if optional -> use selected, else select all
     const isOptional = type === 'Optional Theory' || type === 'Optional Practical';
-    // Map type to numeric code: 0 MT, 1 MP, 2 OT, 3 OP
-    const typeCode = (
-      type === 'Mandatory Theory' ? 0 :
-        type === 'Mandatory Practical' ? 1 :
-          type === 'Optional Theory' ? 2 : 3
-    );
-
-    // Build per-course sections using IDs
-    const coursesPayload = selectedCourseIds.map((cid) => {
-      const sectionsForCourse = sectionOptions.filter((s) => s.course_id === cid);
-      // API expects sections as plain integer IDs
-      const sectionIds = isOptional
-        ? selectedSectionKeys
-          .filter((k) => Number(k.split(':')[0]) === cid)
-          .map((k) => {
-            const name = k.split(':')[1];
-            const match = sectionsForCourse.find((s) => s.name === name);
-            return match ? match.id : null;
-          })
-          .filter((id): id is number => id !== null)
-        : sectionsForCourse.map((s) => s.id);
-      return { course_id: cid, sections: sectionIds };
-    });
-
-    const base = ((import.meta as any)?.env?.VITE_API_BASE_URL) || '';
-    const payload = {
-      name,
-      code: addDraft.subjectCode || '',
-      subject_type: typeCode,
-      course: coursesPayload,
-    };
-
     try {
-      const res = await apiFetch(`${base}/subject/add_subjects/`, {
-        method: 'POST',
-        headers: {
-          'accept': 'application/json',
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(payload),
-      });
-      // Optimistically add to UI
-      if (res.ok) {
-        const courseNames = courseOptions
-          .filter(c => selectedCourseIds.includes(c.id))
-          .map(c => c.name)
-          .join(', ');
-        const finalSectionsNames = isOptional
-          ? selectedSectionKeys.map((k) => k.split(':')[1])
-          : sectionOptions.map((s) => s.name);
-        const newItem: Subject = {
-          id: `subj-${Math.floor(Math.random() * 10000)}`,
-          subjectName: name,
-          subjectCode: addDraft.subjectCode || undefined,
-          subjectType: type,
-          course: courseNames,
-          sections: finalSectionsNames,
-          academicYear: '2024-2025',
-          status: 'Active',
-          teachers: [],
-          enrolledCount: 0,
-          createdBy: 'Admin',
-          updatedBy: 'Admin',
-          createdAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString(),
-        };
-        setSubjects((prev) => [newItem, ...prev]);
+      // The subject is made once for the school, then added to each picked class's plan
+      const code = (addDraft.subjectCode || name.replace(/[^A-Za-z0-9]/g, '').slice(0, 6)).toUpperCase();
+      const subject = await createSubject({ code, name: { en: name }, kind: 'scholastic' });
+      for (const cid of selectedCourseIds) {
+        const sectionsForCourse = sectionOptions.filter((x) => x.course_id === cid);
+        const sectionIds = isOptional
+          ? selectedSectionKeys
+            .filter((k) => k.split(':')[0] === cid)
+            .map((k) => sectionsForCourse.find((x) => x.name === k.split(':')[1])?.id)
+            .filter((id): id is string => !!id)
+          : [];
+        await addSubjectToClass(cid, subject.id, { optional: isOptional, sectionIds });
       }
+      toast.success('Subject added successfully');
+      await loadSubjects();
+    } catch (e) {
+      toast.error(errorMessage(e, 'Failed to add subject'));
     } finally {
       setAddOpen(false);
       setAddDraft({ status: 'Active', sections: [], course: '' });

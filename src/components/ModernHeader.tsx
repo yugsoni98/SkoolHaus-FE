@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from "react";
-import { getAccessToken } from "../lib/api/client";
+import { errorMessage, getAccessToken } from "../lib/api/client";
+import { activateYear, listYears } from "../lib/api/academic";
 import { motion, AnimatePresence } from "motion/react";
 import { 
   Bell, 
@@ -17,7 +18,6 @@ import { Badge } from "./ui/badge";
 import { Avatar, AvatarFallback } from "./ui/avatar";
 import { toast } from "sonner";
 import logoImage from "../assets/8846fe07339637756c6807ce3f8a4a3c9f7dbf3e.png";
-import { apiFetch } from "../utils/api";
 import { User as UserType } from "../App";
 
 interface ModernHeaderProps {
@@ -65,7 +65,7 @@ const mockNotifications: Notification[] = [
   }
 ];
 
-type AcademicYear = { id: number; label: string };
+type AcademicYear = { id: string; label: string; status?: string };
 
 export default function ModernHeader({ 
   currentUser, 
@@ -81,9 +81,8 @@ export default function ModernHeader({
   const [notifications, setNotifications] = useState(mockNotifications);
   const [academicYears, setAcademicYears] = useState<AcademicYear[]>([]);
   const [loadingYears, setLoadingYears] = useState(false);
-  const [selectedYearId, setSelectedYearId] = useState<number | null>(null);
+  const [selectedYearId, setSelectedYearId] = useState<string | null>(null);
   const fetchedOnceRef = useRef(false);
-  const BASE_URL = (import.meta as any).env.VITE_API_BASE_URL || "";
   const getAuthToken = () => getAccessToken() || "";
 
   const unreadCount = notifications.filter(n => !n.read).length;
@@ -136,26 +135,17 @@ export default function ModernHeader({
 
   const fetchYears = useCallback(async () => {
     if (fetchedOnceRef.current) return;
-    if (!BASE_URL) return;
     const token = getAuthToken();
     if (!token) return;
     try {
       fetchedOnceRef.current = true;
       setLoadingYears(true);
-  const res = await apiFetch(`${BASE_URL}/academic_year/get_acadmic_year`, {
-        method: 'GET',
-        headers: {
-          accept: 'application/json',
-        },
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data?.detail || data?.message || 'Failed to fetch academic years');
-      const list = Array.isArray(data?.data) ? data.data : [];
-      const mapped: AcademicYear[] = list.map((y: any) => ({ id: Number(y.id), label: String(y.name) }));
+      const list = await listYears();
+      const mapped: AcademicYear[] = list.map((y) => ({ id: String(y.id), label: String(y.name), status: y.status }));
       setAcademicYears(mapped);
-      const currentId = Number(data?.current_academic_year);
-      if (Number.isFinite(currentId) && mapped.some(y => y.id === currentId)) {
-        setSelectedYearId(currentId);
+      const current = list.find((y) => y.status === 'active');
+      if (current) {
+        setSelectedYearId(String(current.id));
       } else if (mapped.length > 0) {
         setSelectedYearId(mapped[0].id);
       }
@@ -164,7 +154,7 @@ export default function ModernHeader({
     } finally {
       setLoadingYears(false);
     }
-  }, [BASE_URL]);
+  }, []);
 
   // initial fetch if token already present
   useEffect(() => { void fetchYears(); }, [fetchYears]);
@@ -175,30 +165,24 @@ export default function ModernHeader({
     return () => window.removeEventListener('auth:token-set', onTokenSet);
   }, [fetchYears]);
 
-  const updateCurrentAcademicYear = useCallback(async (newId: number, prevId: number | null) => {
-    if (!BASE_URL) return;
+  const updateCurrentAcademicYear = useCallback(async (newId: string, prevId: string | null) => {
     const token = getAuthToken();
     if (!token) return;
+    if (academicYears.find((y) => y.id === newId)?.status === 'active') return;
     try {
-  const res = await apiFetch(`${BASE_URL}/academic_year/set_current_academic_year`, {
-        method: 'POST',
-        headers: {
-          accept: 'application/json',
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ id: newId }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data?.detail || data?.message || 'Failed to update academic year');
+      // Only a year in planning can become current; the active year closes when it does.
+      await activateYear(newId);
       if (toast) toast.success('Academic year updated');
       try {
         window.dispatchEvent(new CustomEvent('academic-year:changed', { detail: { id: newId } }));
       } catch {}
+      fetchedOnceRef.current = false;
+      void fetchYears();
     } catch (e: any) {
       if (prevId !== null) setSelectedYearId(prevId);
-      if (toast) toast.error(e?.message || 'Failed to update academic year');
+      if (toast) toast.error(errorMessage(e, 'Failed to update academic year'));
     }
-  }, [BASE_URL]);
+  }, [fetchYears, academicYears]);
 
   return (
     <>

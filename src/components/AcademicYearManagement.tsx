@@ -27,7 +27,8 @@ import { Label } from "./ui/label";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "./ui/dropdown-menu";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "./ui/alert-dialog";
 import { toast } from "sonner";
-import { apiFetch } from "../utils/api";
+import { errorMessage } from "../lib/api/client";
+import { activateYear, createYear, listYears, updateYear } from "../lib/api/academic";
 import Pagination from "./Pagination";
 import FilterDrawer, { FilterButton, FilterOption, FilterValues } from "./FilterDrawer";
 import MigrationWizard from "./MigrationWizard";
@@ -85,13 +86,14 @@ export default function AcademicYearManagement({ sub_modules }: AcademicYearMana
   const [baseYearForMigration, setBaseYearForMigration] = useState<string | null>(null);
   const [loadingList, setLoadingList] = useState(false);
   const [currentYearId, setCurrentYearId] = useState<string | null>(null);
-  const BASE_URL = (import.meta as any).env.VITE_API_BASE_URL || "";
   // Permissions: 13 Add, 14 View, 15 Edit, 16 Delete, 17 Set Current Academic Year
   const canAdd = Array.isArray(sub_modules) && sub_modules.some((m) => m.id === 13 || m.name === 'Add Academic Year');
   const canView = Array.isArray(sub_modules) && sub_modules.some((m) => m.id === 14 || m.name === 'View Academic Year');
   const canEdit = Array.isArray(sub_modules) && sub_modules.some((m) => m.id === 15 || m.name === 'Edit Academic Year');
   const canDelete = Array.isArray(sub_modules) && sub_modules.some((m) => m.id === 16 || m.name === 'Delete Academic Year');
 
+  const yearStatusLabel = (s: string): AcademicYear['status'] =>
+    s === 'active' ? 'Active' : s === 'closed' ? 'Archived' : 'Planned';
   const statusNumToLabel = (s: number): AcademicYear['status'] => {
     switch (s) {
       case 1: return 'Active';
@@ -109,36 +111,28 @@ export default function AcademicYearManagement({ sub_modules }: AcademicYearMana
   };
 
   const loadAcademicYears = useCallback(async () => {
-    if (!BASE_URL) return;
     try {
       setLoadingList(true);
-      const res = await apiFetch(`${BASE_URL}/academic_year/get_acadmic_year`, {
-        method: 'GET',
-        headers: { accept: 'application/json' },
-      });
-  const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data?.detail || data?.message || 'Failed to fetch academic years');
-      const list = Array.isArray(data?.data) ? data.data : [];
-      const mapped: AcademicYear[] = list.map((it: any) => ({
+      const list = await listYears();
+      const mapped: AcademicYear[] = list.map((it) => ({
         id: String(it.id),
         name: String(it.name ?? ''),
         startDate: String(it.start_date ?? ''),
         endDate: String(it.end_date ?? ''),
-        status: statusNumToLabel(Number(it.status)),
-        createdAt: String(it.created_at ?? ''),
-        updatedAt: String(it.updated_at ?? ''),
-        durationInDays: typeof it.duration_in_days === 'number' ? it.duration_in_days : undefined,
+        status: yearStatusLabel(it.status),
+        createdAt: '',
+        updatedAt: '',
+        durationInDays: undefined,
       }));
       setAcademicYears(mapped);
-  const curr = data?.current_academic_year;
-  if (curr != null) setCurrentYearId(String(curr));
-  // Optionally, you could use data.current_academic_year (label) to set additional UI state if needed.
+      const curr = list.find((y) => y.status === 'active');
+      setCurrentYearId(curr ? String(curr.id) : null);
     } catch (e: any) {
-      toast.error(e?.message || 'Failed to load academic years');
+      toast.error(errorMessage(e, 'Failed to load academic years'));
     } finally {
       setLoadingList(false);
     }
-  }, [BASE_URL]);
+  }, []);
 
   useEffect(() => { void loadAcademicYears(); }, [loadAcademicYears]);
   useEffect(() => {
@@ -249,28 +243,11 @@ export default function AcademicYearManagement({ sub_modules }: AcademicYearMana
     e.stopPropagation();
     const year = academicYears.find(y => y.id === id);
     if (!year) return;
-    if (!BASE_URL) return;
-    try {
-      const res = await apiFetch(`${BASE_URL}/academic_year/add_academic_year`, {
-        method: 'POST',
-        headers: {
-          accept: 'application/json',
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          id: Number(id),
-          start_date: year.startDate,
-          end_date: year.endDate,
-          status: 3, // archived
-        }),
-      });
-      const resp = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(resp?.detail || resp?.message || 'Failed to archive academic year');
-      toast.success(resp?.message || 'Academic year archived successfully');
-      await loadAcademicYears();
-    } catch (err: any) {
-      toast.error(err?.message || 'Failed to archive academic year');
-    }
+    // The backend closes a year by itself when the school's next year is made current,
+    // so a year is never archived by hand.
+    toast.info(year.status === 'Archived'
+      ? 'This academic year is already archived'
+      : 'An academic year is archived when the next year is made current');
   };
 
   const handleStartMigrationWizard = (baseYearId: string, e: React.MouseEvent) => {
@@ -287,31 +264,9 @@ export default function AcademicYearManagement({ sub_modules }: AcademicYearMana
 
   const handleDeleteConfirm = async () => {
     if (!deleteConfirmId) return;
-    const year = academicYears.find(y => y.id === deleteConfirmId);
-    if (!year) { setDeleteConfirmId(null); return; }
-    if (!BASE_URL) return;
-    try {
-      const res = await apiFetch(`${BASE_URL}/academic_year/add_academic_year`, {
-        method: 'POST',
-        headers: {
-          accept: 'application/json',
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          id: Number(deleteConfirmId),
-          start_date: year.startDate,
-          end_date: year.endDate,
-          status: 0, // delete
-        }),
-      });
-      const resp = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(resp?.detail || resp?.message || 'Failed to delete academic year');
-      toast.success(resp?.message || 'Academic year deleted successfully');
-      setDeleteConfirmId(null);
-      await loadAcademicYears();
-    } catch (err: any) {
-      toast.error(err?.message || 'Failed to delete academic year');
-    }
+    // Academic years are kept so attendance, fees and results always have their year.
+    toast.error('Academic years can\'t be deleted, so the records that belong to them stay complete');
+    setDeleteConfirmId(null);
   };
 
   const handleSaveYear = async (yearData: Partial<AcademicYear>) => {
@@ -327,28 +282,30 @@ export default function AcademicYearManagement({ sub_modules }: AcademicYearMana
     }
 
     try {
-      if (!BASE_URL) throw new Error('Missing API base URL');
-      const payload = {
-        id: editingYear ? Number(editingYear.id) : 0,
-        start_date: yearData.startDate,
-        end_date: yearData.endDate,
-        status: statusLabelToNum((yearData.status || 'Planned') as AcademicYear['status']),
-      };
-      const res = await apiFetch(`${BASE_URL}/academic_year/add_academic_year`, {
-        method: 'POST',
-        headers: {
-          accept: 'application/json',
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(payload as any),
-      });
-      const resp = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(resp?.detail || resp?.message || (editingYear ? 'Failed to update academic year' : 'Failed to create academic year'));
-      toast.success(resp?.message || (editingYear ? 'Academic year updated successfully' : 'Academic year created successfully'));
+      let saved;
+      if (editingYear) {
+        saved = await updateYear(editingYear.id, {
+          name: yearData.name,
+          start_date: yearData.startDate,
+          end_date: yearData.endDate,
+        });
+      } else {
+        saved = await createYear({
+          name: String(yearData.name || ''),
+          start_date: String(yearData.startDate || ''),
+          end_date: String(yearData.endDate || ''),
+        });
+      }
+      // Making a year Active makes it the school's current year
+      if (yearData.status === 'Active' && saved.status === 'planning') {
+        await activateYear(saved.id);
+        try { window.dispatchEvent(new Event('academic-year:changed')); } catch { }
+      }
+      toast.success(editingYear ? 'Academic year updated successfully' : 'Academic year created successfully');
       setIsDialogOpen(false);
       await loadAcademicYears();
     } catch (err: any) {
-      toast.error(err?.message || 'Failed to save academic year');
+      toast.error(errorMessage(err, 'Failed to save academic year'));
     }
   };
 
