@@ -31,6 +31,9 @@ same look. Rows marked F1 are done.
 | (new) | StaffManagement (sidebar "HR") | `POST /identity/accounts` (sends a sign-in invite), then `POST /people/staff`; `GET /people/staff`, `PATCH /people/staff/{id}` | Added in F1. |
 | (new) | GuardianManagement (sidebar "Parents") | `GET /people/guardians?phone=`, the guardians of each student in a section, `POST /people/guardians/{id}/invite` | Added in F1. |
 | (new) | AdmissionsManagement (sidebar "Admissions") | `/admissions/cycles`, `/cycles/{id}/seats`, `/enquiries`, `/applications`, `/applications/{id}/status`, `/applications/{id}/enrol` | Added in F1. |
+| (none: the FEE item was a placeholder) | FeeManagement (sidebar "FEE") | `/fees/heads`, `/fees/structures` (+ `/approve`), `/fees/invoices/generate`, `/fees/students/{id}/account`, `/fees/payments` (+ `/clear`, `/bounce`, `/receipt.pdf`), `/fees/concessions`, `/fees/student-concessions` (+ `/decide`), `/fees/reports/defaulters` | Added in F2. Amounts are paise. Collect, Dues, Concessions and Fee Setup tabs. |
+| (none: the Reports item was a placeholder) | FeeReports (sidebar "Reports") | `/fees/reports/day-book`, `/fees/reports/collection`, `/fees/reports/defaulters` | Added in F2. The backend sends CSV; the screen shows it as a table and downloads it. |
+| (sample figures) | UnifiedDashboard fee card and chart, StudentManagement fee figures | `/fees/reports/collection`, `/fees/invoices` | F2. Real figures when the fees module is on; the sample figures stay otherwise. |
 
 ## How a call is made now
 
