@@ -34,6 +34,8 @@ same look. Rows marked F1 are done.
 | (none: the FEE item was a placeholder) | FeeManagement (sidebar "FEE") | `/fees/heads`, `/fees/structures` (+ `/approve`), `/fees/invoices/generate`, `/fees/students/{id}/account`, `/fees/payments` (+ `/clear`, `/bounce`, `/receipt.pdf`), `/fees/concessions`, `/fees/student-concessions` (+ `/decide`), `/fees/reports/defaulters` | Added in F2. Amounts are paise. Collect, Dues, Concessions and Fee Setup tabs. |
 | (none: the Reports item was a placeholder) | FeeReports (sidebar "Reports") | `/fees/reports/day-book`, `/fees/reports/collection`, `/fees/reports/defaulters` | Added in F2. The backend sends CSV; the screen shows it as a table and downloads it. |
 | (sample figures) | UnifiedDashboard fee card and chart, StudentManagement fee figures | `/fees/reports/collection`, `/fees/invoices` | F2. Real figures when the fees module is on; the sample figures stay otherwise. |
+| (none: the Attendance item was a placeholder) | AttendanceManagement (sidebar "Attendance") | `/attendance/sections/{id}/sheet` (GET, PUT with `version`), `/attendance/leave` (+ `/decide`), `/attendance/reports/shortage`, `/attendance/staff/day`, `/attendance/staff/leave` (+ `/decide`) | Added in F3. Register, Leave Requests, Below 75% and Staff tabs. A register changed by someone else is reloaded, not overwritten. |
+| (sample figures) | UnifiedDashboard attendance card, today's chart and weekly chart; StudentManagement attendance figure | `/attendance/reports/daily` (new in backend B10), `/attendance/students/{id}/summary` | F3. Real figures when the attendance module is on. |
 
 ## How a call is made now
 

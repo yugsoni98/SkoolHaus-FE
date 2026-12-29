@@ -1,0 +1,595 @@
+import { useState, useEffect, useCallback } from "react";
+import { motion } from "motion/react";
+import { Calendar, CheckCircle2, XCircle, Clock, Users, Download, AlertTriangle, Plus, UserCheck, Save } from "lucide-react";
+import { Button } from "./ui/button";
+import { Input } from "./ui/input";
+import { Badge } from "./ui/badge";
+import { Card, CardContent } from "./ui/card";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "./ui/table";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "./ui/dialog";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "./ui/tabs";
+import { Avatar, AvatarFallback } from "./ui/avatar";
+import { Label } from "./ui/label";
+import { toast } from "sonner@2.0.3";
+import {
+  getSheet, saveSheet, listLeave, requestLeave, decideLeave, shortage, staffDays, markStaffDay, listStaffLeave,
+  decideStaffLeave, isoDay, type Sheet, type Mark, type Leave, type StaffDay,
+} from "../lib/api/attendance";
+import { activeYear, listClasses, text, type SchoolClass, type Year } from "../lib/api/academic";
+import { listStudents, listStaff } from "../lib/api/people";
+import { parseCsv, saveCsv } from "../lib/api/fees";
+import { errorMessage, ApiError } from "../lib/api/client";
+
+interface AttendanceManagementProps {
+  sub_modules?: { id: number; name: string }[];
+}
+
+const MARKS: { value: Mark; short: string; label: string; on: string }[] = [
+  { value: "P", short: "P", label: "Present", on: "bg-emerald-500 text-white border-emerald-500" },
+  { value: "A", short: "A", label: "Absent", on: "bg-red-500 text-white border-red-500" },
+  { value: "L", short: "L", label: "Late", on: "bg-amber-500 text-white border-amber-500" },
+  { value: "H", short: "½", label: "Half day", on: "bg-orange-500 text-white border-orange-500" },
+  { value: "LV", short: "LV", label: "On leave", on: "bg-purple-500 text-white border-purple-500" },
+  { value: "OD", short: "OD", label: "On duty", on: "bg-blue-500 text-white border-blue-500" },
+];
+
+const STAFF_STATUS = [
+  { value: "present", label: "Present" },
+  { value: "absent", label: "Absent" },
+  { value: "half_day", label: "Half day" },
+  { value: "leave", label: "On leave" },
+  { value: "on_duty", label: "On duty" },
+];
+
+const TONE: Record<string, string> = {
+  pending: "bg-amber-50 text-amber-700 border-amber-200",
+  approved: "bg-emerald-50 text-emerald-700 border-emerald-200",
+  rejected: "bg-red-50 text-red-700 border-red-200",
+};
+
+const label = (s: string) => s.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
+const shortDate = (s: string) => new Date(s).toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+
+export default function AttendanceManagement({ sub_modules = [] }: AttendanceManagementProps) {
+  const canManage = sub_modules.some((s) => s.name.startsWith("Add"));
+  const [tab, setTab] = useState("register");
+  const [year, setYear] = useState<Year | null>(null);
+  const [classes, setClasses] = useState<SchoolClass[]>([]);
+  const [classId, setClassId] = useState("");
+  const [sectionId, setSectionId] = useState("");
+  const [day, setDay] = useState(isoDay(new Date()));
+
+  // Register
+  const [sheet, setSheet] = useState<Sheet | null>(null);
+  const [marks, setMarks] = useState<Record<string, Mark>>({});
+  const [saving, setSaving] = useState(false);
+
+  // Leave
+  const [leaves, setLeaves] = useState<Leave[]>([]);
+  const [leaveFilter, setLeaveFilter] = useState("pending");
+  const [names, setNames] = useState<Record<string, string>>({});
+  const [leaveOpen, setLeaveOpen] = useState(false);
+  const [leaveForm, setLeaveForm] = useState({ student_id: "", from: isoDay(new Date()), to: isoDay(new Date()), kind: "medical", reason: "" });
+
+  // Shortage
+  const [short, setShort] = useState<{ header: string[]; rows: string[][]; csv: string } | null>(null);
+
+  // Staff
+  const [staff, setStaff] = useState<StaffDay[]>([]);
+  const [staffLeaves, setStaffLeaves] = useState<Leave[]>([]);
+  const [staffNames, setStaffNames] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const y = await activeYear();
+        setYear(y);
+        const list = y ? await listClasses(y.id) : [];
+        setClasses(list);
+        const first: any = list[0];
+        if (first?.sections?.[0]) {
+          setClassId(first.id);
+          setSectionId(String(first.sections[0].id));
+        }
+      } catch (e) {
+        toast.error(errorMessage(e, "Failed to load classes"));
+      }
+    })();
+  }, []);
+
+  const sections: { id: string; name: string }[] = ((classes.find((c) => c.id === classId) as any)?.sections || []).map((x: any) => ({ id: String(x.id), name: String(x.name) }));
+  const className = (c: SchoolClass) => text(c.name) || `Class ${c.grade_level}`;
+
+  const loadSheet = useCallback(async () => {
+    if (!sectionId) return;
+    try {
+      const s = await getSheet(sectionId, day);
+      setSheet(s);
+      setMarks(Object.fromEntries(s.students.map((x) => [x.student_id, (x.mark || (x.on_leave ? "LV" : "P")) as Mark])));
+      setNames((n) => ({ ...n, ...Object.fromEntries(s.students.map((x) => [x.student_id, x.name])) }));
+    } catch (e) {
+      setSheet(null);
+      toast.error(errorMessage(e, "Failed to load the register"));
+    }
+  }, [sectionId, day]);
+
+  const loadLeaves = useCallback(async () => {
+    try {
+      const list = await listLeave({ ...(sectionId ? { section_id: sectionId } : {}), status: leaveFilter === "all" ? "" : leaveFilter });
+      setLeaves(list);
+      const missing = list.some((l) => l.student_id && !names[l.student_id]);
+      if (missing && sectionId) {
+        const kids = await listStudents({ section_id: sectionId });
+        setNames((n) => ({ ...n, ...Object.fromEntries(kids.map((k) => [k.id, k.name])) }));
+      }
+    } catch (e) {
+      toast.error(errorMessage(e, "Failed to load leave requests"));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sectionId, leaveFilter]);
+
+  const loadShort = useCallback(async () => {
+    if (!year) return;
+    try {
+      const csv = await shortage(year.id, day);
+      const [header = [], ...rows] = parseCsv(csv);
+      setShort({ header, rows, csv });
+    } catch (e) {
+      toast.error(errorMessage(e, "Failed to load the shortage list"));
+    }
+  }, [year?.id, day]);
+
+  const loadStaff = useCallback(async () => {
+    try {
+      const [d, l] = await Promise.all([staffDays(day), canManage ? listStaffLeave("pending").catch(() => []) : Promise.resolve([])]);
+      setStaff(d);
+      setStaffLeaves(l);
+      if (l.length) {
+        const all = await listStaff().catch(() => []);
+        setStaffNames(Object.fromEntries(all.map((s: any) => [s.id, s.name || ""])));
+      }
+    } catch (e) {
+      toast.error(errorMessage(e, "Failed to load staff attendance"));
+    }
+  }, [day, canManage]);
+
+  useEffect(() => {
+    if (tab === "register") void loadSheet();
+    if (tab === "leave") void loadLeaves();
+    if (tab === "shortage") void loadShort();
+    if (tab === "staff") void loadStaff();
+  }, [tab, loadSheet, loadLeaves, loadShort, loadStaff]);
+
+  const setAll = (m: Mark) => {
+    if (!sheet) return;
+    setMarks(Object.fromEntries(sheet.students.map((x) => [x.student_id, x.on_leave ? "LV" : m])));
+  };
+
+  const save = async () => {
+    if (!sheet) return;
+    setSaving(true);
+    try {
+      const r = await saveSheet(sheet.section_id, {
+        date: sheet.date,
+        version: sheet.version,
+        marks: sheet.students.map((x) => ({ student_id: x.student_id, mark: marks[x.student_id] || "P" })),
+      });
+      toast.success(`Attendance saved: ${r.counts.P + r.counts.L} present, ${r.counts.A} absent`);
+      void loadSheet();
+    } catch (e) {
+      if (e instanceof ApiError && e.code === "attendance.stale") {
+        toast.error("Someone else changed this register. It has been reloaded; check it and save again.");
+        void loadSheet();
+      } else toast.error(errorMessage(e, "Attendance not saved"));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const saveLeave = async () => {
+    if (!leaveForm.student_id || !leaveForm.reason.trim() || leaveForm.to < leaveForm.from) return toast.error("Choose the student, the dates and a reason");
+    setSaving(true);
+    try {
+      await requestLeave({ student_id: leaveForm.student_id, from_date: leaveForm.from, to_date: leaveForm.to, kind: leaveForm.kind as "medical", reason: leaveForm.reason.trim() });
+      toast.success("Leave request added; another staff member approves it");
+      setLeaveOpen(false);
+      void loadLeaves();
+    } catch (e) {
+      toast.error(errorMessage(e));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const decide = async (l: Leave, ok: boolean, isStaff = false) => {
+    try {
+      await (isStaff ? decideStaffLeave(l.id, ok) : decideLeave(l.id, ok));
+      toast.success(ok ? "Leave approved" : "Leave rejected");
+      void (isStaff ? loadStaff() : loadLeaves());
+    } catch (e) {
+      toast.error(errorMessage(e));
+    }
+  };
+
+  const staffMark = async (s: StaffDay, status: string) => {
+    try {
+      await markStaffDay({ staff_id: s.staff_id, date: day, status: status as "present" });
+      setStaff((list) => list.map((x) => (x.staff_id === s.staff_id ? { ...x, status, source: "manual" } : x)));
+    } catch (e) {
+      toast.error(errorMessage(e));
+    }
+  };
+
+  const counts = sheet ? sheet.students.reduce((a, x) => { const m = marks[x.student_id]; a[m] = (a[m] || 0) + 1; return a; }, {} as Record<string, number>) : {};
+  const present = (counts.P || 0) + (counts.L || 0) + (counts.OD || 0) + (counts.H || 0) / 2;
+  const rate = sheet && sheet.students.length ? Math.round((present * 1000) / sheet.students.length) / 10 : 0;
+  const pctCol = short ? short.header.findIndex((h) => h.toLowerCase() === "percent") : -1;
+
+  const stat = (title: string, value: string, Icon: typeof Users, bg: string, fg: string) => (
+    <Card className="border-gray-200 hover:shadow-md transition-shadow">
+      <CardContent className="p-6">
+        <div className="flex items-center justify-between">
+          <div>
+            <p className="text-sm font-medium text-gray-600">{title}</p>
+            <p className="text-2xl font-semibold text-gray-900 mt-2">{value}</p>
+          </div>
+          <div className={`w-12 h-12 ${bg} rounded-xl flex items-center justify-center`}>
+            <Icon className={`w-6 h-6 ${fg}`} />
+          </div>
+        </div>
+      </CardContent>
+    </Card>
+  );
+
+  const pickers = (withSection = true) => (
+    <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6 mb-6 flex flex-col lg:flex-row gap-4">
+      {withSection && (
+        <>
+          <Select value={classId} onValueChange={(v) => { setClassId(v); const c: any = classes.find((x) => x.id === v); setSectionId(c?.sections?.[0] ? String(c.sections[0].id) : ""); }}>
+            <SelectTrigger className="h-11 lg:w-48 border-gray-200 focus:border-primary"><SelectValue placeholder="Select class" /></SelectTrigger>
+            <SelectContent>{classes.map((c) => <SelectItem key={c.id} value={c.id}>{className(c)}</SelectItem>)}</SelectContent>
+          </Select>
+          <Select value={sectionId} onValueChange={setSectionId}>
+            <SelectTrigger className="h-11 lg:w-40 border-gray-200 focus:border-primary"><SelectValue placeholder="Select section" /></SelectTrigger>
+            <SelectContent>{sections.map((s) => <SelectItem key={s.id} value={s.id}>Section {s.name}</SelectItem>)}</SelectContent>
+          </Select>
+        </>
+      )}
+      <Input type="date" value={day} max={isoDay(new Date())} onChange={(e) => setDay(e.target.value)} className="h-11 lg:w-48 border-gray-200 focus:border-primary" />
+    </div>
+  );
+
+  return (
+    <div className="p-6 lg:p-8 max-w-7xl mx-auto">
+      <motion.div initial={{ opacity: 0, y: -20 }} animate={{ opacity: 1, y: 0 }} className="flex flex-col lg:flex-row lg:items-center justify-between gap-6 mb-8">
+        <div className="flex items-center gap-4">
+          <div className="w-12 h-12 rounded-xl bg-primary flex items-center justify-center shadow-sm">
+            <Calendar className="w-6 h-6 text-white" />
+          </div>
+          <div>
+            <h1 className="text-2xl font-semibold text-gray-900">Attendance</h1>
+            <p className="text-gray-600 mt-1">Daily register, leave and the below-75% list{year ? ` for ${year.name}` : ""}</p>
+          </div>
+        </div>
+      </motion.div>
+
+      <Tabs value={tab} onValueChange={setTab}>
+        <TabsList className="mb-6">
+          <TabsTrigger value="register">Register</TabsTrigger>
+          <TabsTrigger value="leave">Leave Requests</TabsTrigger>
+          <TabsTrigger value="shortage">Below 75%</TabsTrigger>
+          <TabsTrigger value="staff">Staff</TabsTrigger>
+        </TabsList>
+
+        {/* Register ----------------------------------------------------------------------- */}
+        <TabsContent value="register">
+          {pickers()}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+            {stat("Students", String(sheet?.students.length ?? 0), Users, "bg-blue-50", "text-blue-600")}
+            {stat("Present", String((counts.P || 0) + (counts.L || 0) + (counts.OD || 0)), CheckCircle2, "bg-emerald-50", "text-emerald-600")}
+            {stat("Absent", String(counts.A || 0), XCircle, "bg-red-50", "text-red-600")}
+            {stat("Attendance", `${rate}%`, Clock, "bg-amber-50", "text-amber-600")}
+          </div>
+          {sheet && !sheet.working_day && (
+            <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 mb-6 text-sm text-amber-800">This day is a holiday or weekly off in the school calendar.</div>
+          )}
+          {sheet && sheet.working_day && (
+            <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 p-6 border-b border-gray-100">
+                <div className="flex items-center gap-2">
+                  {sheet.taken ? (
+                    <Badge className="bg-emerald-50 text-emerald-700 border-emerald-200 border font-medium">Taken</Badge>
+                  ) : (
+                    <Badge className="bg-amber-50 text-amber-700 border-amber-200 border font-medium">Not taken yet</Badge>
+                  )}
+                  {!sheet.editable && <span className="text-sm text-gray-500">This register is locked for editing</span>}
+                </div>
+                {sheet.editable && (
+                  <div className="flex gap-2">
+                    <Button variant="outline" size="sm" onClick={() => setAll("P")} className="border-gray-200 hover:border-emerald-500 hover:text-emerald-700">All present</Button>
+                    <Button variant="outline" size="sm" onClick={() => setAll("A")} className="border-gray-200 hover:border-red-500 hover:text-red-600">All absent</Button>
+                    <Button size="sm" disabled={saving || !sheet.students.length} onClick={save} className="flex items-center gap-2 bg-primary hover:bg-primary/90">
+                      <Save className="w-4 h-4" />{saving ? "Saving..." : "Save Attendance"}
+                    </Button>
+                  </div>
+                )}
+              </div>
+              <Table>
+                <TableHeader>
+                  <TableRow className="border-b border-gray-100 bg-gray-50/50">
+                    <TableHead className="font-semibold text-gray-900 py-4 w-20">Roll No</TableHead>
+                    <TableHead className="font-semibold text-gray-900">Student</TableHead>
+                    <TableHead className="font-semibold text-gray-900">Mark</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {sheet.students.map((x) => (
+                    <TableRow key={x.student_id} className="border-b border-gray-50 hover:bg-gray-50/50 transition-colors">
+                      <TableCell className="py-3 font-mono text-gray-600">{x.roll_number ?? "-"}</TableCell>
+                      <TableCell>
+                        <div className="flex items-center gap-3">
+                          <Avatar className="w-9 h-9 border-2 border-white shadow-sm">
+                            <AvatarFallback className="bg-primary/10 text-primary font-medium text-sm">{x.name.split(" ").map((n) => n[0]).join("").slice(0, 2)}</AvatarFallback>
+                          </Avatar>
+                          <div>
+                            <div className="font-medium text-gray-900">{x.name}</div>
+                            {x.on_leave && <div className="text-xs text-purple-600">On approved leave</div>}
+                          </div>
+                        </div>
+                      </TableCell>
+                      <TableCell>
+                        <div className="flex flex-wrap gap-1.5">
+                          {MARKS.map((m) => {
+                            const on = marks[x.student_id] === m.value;
+                            return (
+                              <button key={m.value} type="button" title={m.label} disabled={!sheet.editable}
+                                onClick={() => setMarks((all) => ({ ...all, [x.student_id]: m.value }))}
+                                className={`min-w-9 h-9 px-2 rounded-lg border text-sm font-semibold transition-colors ${on ? m.on : "bg-white text-gray-500 border-gray-200 hover:border-primary"} disabled:opacity-60`}>
+                                {m.short}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                  {!sheet.students.length && (
+                    <TableRow><TableCell colSpan={3} className="text-center text-gray-500 py-12">No students in this section</TableCell></TableRow>
+                  )}
+                </TableBody>
+              </Table>
+            </div>
+          )}
+        </TabsContent>
+
+        {/* Leave ---------------------------------------------------------------------------- */}
+        <TabsContent value="leave">
+          <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6 mb-6 flex flex-col lg:flex-row gap-4 justify-between">
+            <div className="flex flex-col lg:flex-row gap-4">
+              <Select value={classId} onValueChange={(v) => { setClassId(v); const c: any = classes.find((x) => x.id === v); setSectionId(c?.sections?.[0] ? String(c.sections[0].id) : ""); }}>
+                <SelectTrigger className="h-11 lg:w-48 border-gray-200 focus:border-primary"><SelectValue placeholder="Select class" /></SelectTrigger>
+                <SelectContent>{classes.map((c) => <SelectItem key={c.id} value={c.id}>{className(c)}</SelectItem>)}</SelectContent>
+              </Select>
+              <Select value={sectionId} onValueChange={setSectionId}>
+                <SelectTrigger className="h-11 lg:w-40 border-gray-200 focus:border-primary"><SelectValue placeholder="Select section" /></SelectTrigger>
+                <SelectContent>{sections.map((s) => <SelectItem key={s.id} value={s.id}>Section {s.name}</SelectItem>)}</SelectContent>
+              </Select>
+              <Select value={leaveFilter} onValueChange={setLeaveFilter}>
+                <SelectTrigger className="h-11 lg:w-40 border-gray-200 focus:border-primary"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="pending">Waiting</SelectItem>
+                  <SelectItem value="approved">Approved</SelectItem>
+                  <SelectItem value="rejected">Rejected</SelectItem>
+                  <SelectItem value="all">All</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <Button disabled={!sectionId} onClick={async () => {
+              const kids = await listStudents({ section_id: sectionId }).catch(() => []);
+              setNames((n) => ({ ...n, ...Object.fromEntries(kids.map((k) => [k.id, k.name])) }));
+              setLeaveForm({ student_id: kids[0]?.id || "", from: isoDay(new Date()), to: isoDay(new Date()), kind: "medical", reason: "" });
+              setLeaveOpen(true);
+            }} className="flex items-center gap-2 bg-primary hover:bg-primary/90">
+              <Plus className="w-4 h-4" />Add Leave
+            </Button>
+          </div>
+          <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
+            <Table>
+              <TableHeader>
+                <TableRow className="border-b border-gray-100 bg-gray-50/50">
+                  <TableHead className="font-semibold text-gray-900 py-4">Student</TableHead>
+                  <TableHead className="font-semibold text-gray-900">Dates</TableHead>
+                  <TableHead className="font-semibold text-gray-900">Type</TableHead>
+                  <TableHead className="font-semibold text-gray-900">Reason</TableHead>
+                  <TableHead className="font-semibold text-gray-900">Status</TableHead>
+                  <TableHead className="font-semibold text-gray-900"></TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {leaves.map((l) => (
+                  <TableRow key={l.id} className="border-b border-gray-50 hover:bg-gray-50/50 transition-colors">
+                    <TableCell className="py-4 font-medium text-gray-900">{(l.student_id && names[l.student_id]) || "Student"}</TableCell>
+                    <TableCell className="text-gray-700">{l.from === l.to ? shortDate(l.from) : `${shortDate(l.from)} to ${shortDate(l.to)}`}</TableCell>
+                    <TableCell><Badge variant="outline" className="bg-purple-50 border-purple-200 text-purple-700">{label(l.kind)}</Badge></TableCell>
+                    <TableCell className="text-sm text-gray-600 max-w-xs">{l.reason}</TableCell>
+                    <TableCell><Badge className={`${TONE[l.status] || ""} border font-medium`}>{label(l.status === "pending" ? "waiting" : l.status)}</Badge></TableCell>
+                    <TableCell>
+                      {l.status === "pending" && (
+                        <div className="flex gap-2 justify-end">
+                          <Button size="sm" variant="outline" onClick={() => decide(l, true)} className="border-gray-200 hover:border-emerald-500 hover:text-emerald-700">Approve</Button>
+                          <Button size="sm" variant="outline" onClick={() => decide(l, false)} className="border-gray-200 hover:border-red-500 hover:text-red-600">Reject</Button>
+                        </div>
+                      )}
+                    </TableCell>
+                  </TableRow>
+                ))}
+                {!leaves.length && <TableRow><TableCell colSpan={6} className="text-center text-gray-500 py-12">No leave requests</TableCell></TableRow>}
+              </TableBody>
+            </Table>
+          </div>
+        </TabsContent>
+
+        {/* Below 75% --------------------------------------------------------------------------- */}
+        <TabsContent value="shortage">
+          <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6 mb-6 flex flex-col lg:flex-row gap-4 lg:items-end justify-between">
+            <div className="space-y-2">
+              <Label className="text-sm font-medium text-gray-700">Counted up to</Label>
+              <Input type="date" value={day} max={isoDay(new Date())} onChange={(e) => setDay(e.target.value)} className="h-11 w-48 border-gray-200 focus:border-primary" />
+            </div>
+            <Button variant="outline" disabled={!short} onClick={() => short && saveCsv(short.csv, `attendance-below-minimum-${day}.csv`)} className="flex items-center gap-2 border-gray-200 hover:border-primary hover:text-primary">
+              <Download className="w-4 h-4" />Download CSV
+            </Button>
+          </div>
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+            {stat("Below the Minimum", String(short?.rows.length ?? 0), AlertTriangle, "bg-red-50", "text-red-600")}
+          </div>
+          <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-x-auto">
+            <Table>
+              <TableHeader>
+                <TableRow className="border-b border-gray-100 bg-gray-50/50">
+                  {(short?.header || []).map((h) => <TableHead key={h} className="font-semibold text-gray-900 py-4 whitespace-nowrap">{h}</TableHead>)}
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {short?.rows.map((r, i) => (
+                  <TableRow key={i} className="border-b border-gray-50 hover:bg-gray-50/50">
+                    {r.map((c, j) => (
+                      <TableCell key={j} className="whitespace-nowrap">
+                        {j === pctCol ? <Badge className={`border font-medium ${parseFloat(c) < 60 ? "bg-red-50 text-red-700 border-red-200" : "bg-amber-50 text-amber-700 border-amber-200"}`}>{c}%</Badge> : c}
+                      </TableCell>
+                    ))}
+                  </TableRow>
+                ))}
+                {short && !short.rows.length && <TableRow><TableCell colSpan={Math.max(1, short.header.length)} className="text-center text-gray-500 py-12">Every student is above the minimum</TableCell></TableRow>}
+              </TableBody>
+            </Table>
+          </div>
+        </TabsContent>
+
+        {/* Staff --------------------------------------------------------------------------------- */}
+        <TabsContent value="staff">
+          {pickers(false)}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+            {stat("Staff", String(staff.length), Users, "bg-blue-50", "text-blue-600")}
+            {stat("Present", String(staff.filter((s) => ["present", "on_duty", "half_day"].includes(s.status)).length), UserCheck, "bg-emerald-50", "text-emerald-600")}
+            {stat("Absent or on Leave", String(staff.filter((s) => ["absent", "leave"].includes(s.status)).length), XCircle, "bg-red-50", "text-red-600")}
+            {stat("Not Marked", String(staff.filter((s) => s.status === "unmarked").length), Clock, "bg-amber-50", "text-amber-600")}
+          </div>
+          <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden mb-6">
+            <Table>
+              <TableHeader>
+                <TableRow className="border-b border-gray-100 bg-gray-50/50">
+                  <TableHead className="font-semibold text-gray-900 py-4">Staff Member</TableHead>
+                  <TableHead className="font-semibold text-gray-900">In / Out</TableHead>
+                  <TableHead className="font-semibold text-gray-900">Status</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {staff.map((s) => (
+                  <TableRow key={s.staff_id} className="border-b border-gray-50 hover:bg-gray-50/50 transition-colors">
+                    <TableCell className="py-4">
+                      <div className="font-medium text-gray-900">{s.name}</div>
+                      {s.employee_code && <div className="text-xs font-mono text-gray-500">{s.employee_code}</div>}
+                    </TableCell>
+                    <TableCell className="text-sm text-gray-600 font-mono">
+                      {s.first_in ? new Date(s.first_in).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" }) : "-"}
+                      {" / "}
+                      {s.last_out ? new Date(s.last_out).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" }) : "-"}
+                    </TableCell>
+                    <TableCell>
+                      {canManage && s.source !== "device" ? (
+                        <Select value={s.status === "unmarked" ? "" : s.status} onValueChange={(v) => staffMark(s, v)}>
+                          <SelectTrigger className="h-9 w-40 border-gray-200 focus:border-primary"><SelectValue placeholder="Not marked" /></SelectTrigger>
+                          <SelectContent>{STAFF_STATUS.map((x) => <SelectItem key={x.value} value={x.value}>{x.label}</SelectItem>)}</SelectContent>
+                        </Select>
+                      ) : (
+                        <Badge variant="outline">{label(s.status)}</Badge>
+                      )}
+                    </TableCell>
+                  </TableRow>
+                ))}
+                {!staff.length && <TableRow><TableCell colSpan={3} className="text-center text-gray-500 py-12">No staff yet</TableCell></TableRow>}
+              </TableBody>
+            </Table>
+          </div>
+          {staffLeaves.length > 0 && (
+            <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
+              <div className="p-6 border-b border-gray-100"><h3 className="font-semibold text-gray-900">Staff leave waiting for approval</h3></div>
+              <Table>
+                <TableBody>
+                  {staffLeaves.map((l) => (
+                    <TableRow key={l.id} className="border-b border-gray-50">
+                      <TableCell className="py-4 font-medium">{(l.staff_id && staffNames[l.staff_id]) || "Staff member"}</TableCell>
+                      <TableCell>{l.from === l.to ? shortDate(l.from) : `${shortDate(l.from)} to ${shortDate(l.to)}`}</TableCell>
+                      <TableCell><Badge variant="outline">{label(l.kind)}</Badge></TableCell>
+                      <TableCell className="text-sm text-gray-600">{l.reason}</TableCell>
+                      <TableCell>
+                        <div className="flex gap-2 justify-end">
+                          <Button size="sm" variant="outline" onClick={() => decide(l, true, true)} className="border-gray-200 hover:border-emerald-500 hover:text-emerald-700">Approve</Button>
+                          <Button size="sm" variant="outline" onClick={() => decide(l, false, true)} className="border-gray-200 hover:border-red-500 hover:text-red-600">Reject</Button>
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          )}
+        </TabsContent>
+      </Tabs>
+
+      <Dialog open={leaveOpen} onOpenChange={setLeaveOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center"><Calendar className="w-5 h-5 text-primary" /></div>
+              Add Leave
+            </DialogTitle>
+            <DialogDescription>For a student of this section. Another staff member approves it.</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 mt-4">
+            <div className="space-y-2">
+              <Label className="text-sm font-medium text-gray-700">Student *</Label>
+              <Select value={leaveForm.student_id} onValueChange={(v) => setLeaveForm((f) => ({ ...f, student_id: v }))}>
+                <SelectTrigger className="h-11 border-gray-200 focus:border-primary"><SelectValue placeholder="Select student" /></SelectTrigger>
+                <SelectContent>{Object.entries(names).map(([id, n]) => <SelectItem key={id} value={id}>{n}</SelectItem>)}</SelectContent>
+              </Select>
+            </div>
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <Label className="text-sm font-medium text-gray-700">From *</Label>
+                <Input type="date" value={leaveForm.from} onChange={(e) => setLeaveForm((f) => ({ ...f, from: e.target.value, to: f.to < e.target.value ? e.target.value : f.to }))} className="h-11 border-gray-200 focus:border-primary" />
+              </div>
+              <div className="space-y-2">
+                <Label className="text-sm font-medium text-gray-700">To *</Label>
+                <Input type="date" min={leaveForm.from} value={leaveForm.to} onChange={(e) => setLeaveForm((f) => ({ ...f, to: e.target.value }))} className="h-11 border-gray-200 focus:border-primary" />
+              </div>
+            </div>
+            <div className="space-y-2">
+              <Label className="text-sm font-medium text-gray-700">Type</Label>
+              <Select value={leaveForm.kind} onValueChange={(v) => setLeaveForm((f) => ({ ...f, kind: v }))}>
+                <SelectTrigger className="h-11 border-gray-200 focus:border-primary"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="medical">Medical</SelectItem>
+                  <SelectItem value="family">Family</SelectItem>
+                  <SelectItem value="bereavement">Bereavement</SelectItem>
+                  <SelectItem value="sports">Sports or event</SelectItem>
+                  <SelectItem value="other">Other</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-2">
+              <Label className="text-sm font-medium text-gray-700">Reason *</Label>
+              <Input value={leaveForm.reason} onChange={(e) => setLeaveForm((f) => ({ ...f, reason: e.target.value }))} placeholder="e.g., Fever, doctor advised rest" className="h-11 border-gray-200 focus:border-primary" />
+            </div>
+            <div className="flex gap-3 pt-4">
+              <Button variant="outline" className="flex-1 h-11 border-gray-200" onClick={() => setLeaveOpen(false)}>Cancel</Button>
+              <Button className="flex-1 h-11 bg-primary hover:bg-primary/90" disabled={saving} onClick={saveLeave}>Save</Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
