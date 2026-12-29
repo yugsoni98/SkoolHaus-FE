@@ -20,6 +20,7 @@ import { activeYear, listClasses, text, type SchoolClass, type Year } from "../l
 import { listStudents, listStaff } from "../lib/api/people";
 import { parseCsv, saveCsv } from "../lib/api/fees";
 import { errorMessage, ApiError } from "../lib/api/client";
+import { canDo } from "../lib/api/session";
 
 interface AttendanceManagementProps {
   sub_modules?: { id: number; name: string }[];
@@ -279,7 +280,7 @@ export default function AttendanceManagement({ sub_modules = [] }: AttendanceMan
           <TabsTrigger value="register">Register</TabsTrigger>
           <TabsTrigger value="leave">Leave Requests</TabsTrigger>
           <TabsTrigger value="shortage">Below 75%</TabsTrigger>
-          <TabsTrigger value="staff">Staff</TabsTrigger>
+          {canDo("attendance.staff.read") && <TabsTrigger value="staff">Staff</TabsTrigger>}
         </TabsList>
 
         {/* Register ----------------------------------------------------------------------- */}

@@ -19,3 +19,17 @@ desktop and a phone-sized window, and saves a screenshot of every screen in `e2e
 
    `_TOTP` is the authenticator secret, needed only when that login has two-step sign-in.
 4. `npx playwright test`, then `npx playwright show-report e2e-report` for the results.
+
+## Emulated run (no browser needed)
+
+`e2e/emulated/run.mjs` runs the app in jsdom, an emulated browser, against a running backend:
+it signs in, opens every screen and every tab in the sidebar, and reports page errors,
+failed API calls, error messages and placeholder screens. It doesn't check layout or CSS.
+
+```
+VITE_API_BASE_URL=http://localhost:8000 npx vite build --ssr e2e/emulated/entry.tsx --outDir e2e/emulated/out
+E2E_WHO=owner E2E_LOGIN=... E2E_PASSWORD='...' E2E_TOTP=... node e2e/emulated/run.mjs
+E2E_WHO=parent E2E_TOKEN=<access token> node e2e/emulated/run.mjs   # skips the sign-in form
+```
+
+Set `E2E_SHOW_4XX=1` to also list refused calls (403 and 404), most of which the screens handle quietly.
