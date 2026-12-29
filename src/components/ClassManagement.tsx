@@ -30,7 +30,8 @@ import {
 import Pagination from "./Pagination";
 import FilterDrawer, { FilterButton, FilterOption, FilterValues } from "./FilterDrawer";
 import { toast } from "sonner";
-import { apiFetch } from "../utils/api";
+import { errorMessage } from "../lib/api/client";
+import { activeYear, createClass, deleteClass, listClasses, text, updateClass } from "../lib/api/academic";
 
 // Types
 interface ClassData {
@@ -58,7 +59,6 @@ interface ClassManagementProps {
 }
 
 export default function ClassManagement({ sub_modules }: ClassManagementProps) {
-  const BASE_URL = (import.meta as any).env.VITE_API_BASE_URL || "";
 
   // Permissions: 18 Add Course, 19 View Course, 20 Edit Course, 21 Delete Course
   const canAdd = Array.isArray(sub_modules) && sub_modules.some((m) => m.id === 18 || m.name === "Add Course");
@@ -114,57 +114,37 @@ export default function ClassManagement({ sub_modules }: ClassManagementProps) {
   async function loadClasses() {
     try {
       setLoading(true);
-      const body: any = {
-        page: currentPage,
-        limit: itemsPerPage,
-        search: debouncedSearch || undefined,
-        subtag: debouncedSearch ? debouncedSearch : null, // always send, null when empty
-      };
-      if (filters?.status) body.status = filters.status === "Active" ? 1 : 2;
-      if (filters?.name) body.name = filters.name;
-      if (filters?.code) body.code = filters.code;
-      if (filters?.dateRange?.start) body.start_date = filters.dateRange.start;
-      if (filters?.dateRange?.end) body.end_date = filters.dateRange.end;
-
-      const res = await apiFetch(`${BASE_URL}/course/get_course`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data?.message || data?.detail || "Failed to load classes");
-
-      const items: any[] = data?.courses || data?.data || data?.items || data?.results || [];
-      const totalPagesFromApi: number | undefined = (
-        data?.total_pages ?? data?.totalPages ?? data?.pagination?.total_pages ?? data?.pagination?.totalPages ??
-        (typeof data?.total === "number" ? data.total : undefined)
-      );
-      const totalFromApi: number | undefined = (
-        data?.count ?? data?.totalCount ?? data?.total_items ?? data?.total_records ?? data?.pagination?.total ?? data?.pagination?.count ?? data?.pagination?.total_items
-      );
-
-      const mapped: ClassData[] = items.map((it: any) => ({
-        id: String(it.id ?? it._id ?? it.course_id ?? crypto.randomUUID()),
-        name: String(it.name ?? it.course_name ?? it.title ?? "Untitled"),
-        code: String(it.code ?? it.short_code ?? it.course_code ?? ""),
-        status: statusToLabel(it.status),
-        studentCount: Number(it.studentCount ?? it.students_count ?? 0),
-        sectionCount: Number(it.sectionCount ?? it.sections_count ?? 0),
-        createdAt: String(it.createdAt ?? it.created_at ?? new Date().toISOString()),
-        updatedAt: String(it.updatedAt ?? it.updated_at ?? it.modified_at ?? new Date().toISOString()),
-      }));
-
-      setClasses(mapped);
-      if (typeof totalPagesFromApi === "number" && totalPagesFromApi > 0) {
-        setTotalPagesApi(totalPagesFromApi);
-        setTotalItems(typeof totalFromApi === "number" ? totalFromApi : totalPagesFromApi * itemsPerPage);
-      } else {
+      // Classes belong to the school's current academic year
+      const year = await activeYear();
+      if (!year) {
+        setClasses([]);
+        setTotalItems(0);
         setTotalPagesApi(null);
-        setTotalItems(typeof totalFromApi === "number" ? totalFromApi : items.length);
+        return;
       }
+      const list = await listClasses(year.id);
+      const term = (debouncedSearch || filters?.name || "").toString().toLowerCase();
+      const mapped: ClassData[] = list.map((it) => ({
+        id: String(it.id),
+        name: text(it.name) || `Class ${it.grade_level}`,
+        code: String(it.grade_level ?? ""),
+        status: it.status === "closed" ? "Inactive" : "Active",
+        studentCount: Number((it as any).student_count ?? 0),
+        sectionCount: Array.isArray((it as any).sections) ? (it as any).sections.length : 0,
+        createdAt: String((it as any).created_at ?? ""),
+        updatedAt: String((it as any).updated_at ?? ""),
+      }));
+      const filtered = mapped.filter((c) =>
+        (!term || c.name.toLowerCase().includes(term) || c.code.toLowerCase().includes(term)) &&
+        (!filters?.status || c.status === filters.status) &&
+        (!filters?.code || c.code.toLowerCase().includes(String(filters.code).toLowerCase())),
+      );
+      setTotalPagesApi(null);
+      setTotalItems(filtered.length);
+      setClasses(filtered.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage));
     } catch (e: any) {
       console.error("loadClasses error", e);
-      toast.error(e?.message || "Failed to load classes");
+      toast.error(errorMessage(e, "Failed to load classes"));
       setClasses([]);
       setTotalItems(0);
     } finally {
@@ -195,20 +175,12 @@ export default function ClassManagement({ sub_modules }: ClassManagementProps) {
     if (!deleteConfirmId) return;
     try {
       if (!canDelete) { toast.error("You don't have permission to delete courses"); return; }
-      const toDelete = classes.find((c) => c.id === deleteConfirmId);
-      const payload: any = { id: deleteConfirmId, status: 0, name: toDelete?.name ?? "" };
-      const res = await apiFetch(`${BASE_URL}/course/create`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data?.message || data?.detail || "Delete failed");
-      toast.success(data?.message || "Class deleted successfully");
+      await deleteClass(deleteConfirmId);
+      toast.success("Class deleted successfully");
       setDeleteConfirmId(null);
       await loadClasses();
     } catch (e: any) {
-      toast.error(e?.message || "Failed to delete class");
+      toast.error(errorMessage(e, "Failed to delete class"));
     }
   }
 
@@ -219,25 +191,25 @@ export default function ClassManagement({ sub_modules }: ClassManagementProps) {
       } else {
         if (!canAdd) { toast.error("You don't have permission to add courses"); return; }
       }
-      const payload: any = {
-        id: editingClass?.id ?? null, // ensure id exists; null on create
-        name: classData.name,
-        code: classData.code,
-        status: labelToStatus((classData.status as any) || "Active"),
-      };
-      const res = await apiFetch(`${BASE_URL}/course/create`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data?.message || data?.detail || "Save failed");
-      toast.success(data?.message || (editingClass ? "Class updated successfully" : "Class created successfully"));
+      const name = String(classData.name || "").trim();
+      if (editingClass) {
+        await updateClass(editingClass.id, {
+          name: { en: name },
+          status: classData.status === "Inactive" ? "closed" : "open",
+        });
+      } else {
+        const year = await activeYear();
+        if (!year) throw new Error("Set up the current academic year first");
+        // The class code is the grade level, such as 5, LKG or 11. Without one, take it from the name.
+        const grade = String(classData.code || "").trim() || (name.match(/\b(\d{1,2}|LKG|UKG|Nursery|Pre-?Nursery)\b/i)?.[1] ?? "");
+        await createClass({ year_id: year.id, grade_level: grade, name: name ? { en: name } : null });
+      }
+      toast.success(editingClass ? "Class updated successfully" : "Class created successfully");
       setIsDialogOpen(false);
       setEditingClass(null);
       await loadClasses();
     } catch (e: any) {
-      toast.error(e?.message || "Failed to save class");
+      toast.error(errorMessage(e, "Failed to save class"));
     }
   }
 
@@ -541,7 +513,7 @@ function ClassDialog({ open, onOpenChange, classData, onSave }: ClassDialogProps
           {/** Class Code temporarily hidden per request
           <div className="space-y-2">
             <Label htmlFor="code">Class Code</Label>
-            <Input id="code" value={formData.code} onChange={(e) => setFormData((p) => ({ ...p, code: e.target.value }))} placeholder="e.g., C5" />
+            <Input id="code" value={formData.code} onChange={(e) => setFormData((p) => ({ ...p, code: e.target.value }))} placeholder="e.g., 5" />
           </div>
           **/}
 

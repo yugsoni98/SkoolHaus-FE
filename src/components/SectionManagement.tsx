@@ -27,7 +27,8 @@ import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "./ui/command";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "./ui/alert-dialog";
 import { toast } from "sonner";
-import { apiFetch } from "../utils/api";
+import { errorMessage } from "../lib/api/client";
+import { activeYear, createSection, deleteSection, listClasses, text, updateSection } from "../lib/api/academic";
 import Pagination from "./Pagination";
 import FilterDrawer, { FilterButton, FilterOption, FilterValues } from "./FilterDrawer";
 
@@ -88,7 +89,6 @@ const filterOptions: FilterOption[] = [
 interface SectionManagementProps { sub_modules?: any[] }
 
 export default function SectionManagement({ sub_modules }: SectionManagementProps) {
-  const BASE_URL = (import.meta as any).env.VITE_API_BASE_URL || "";
   const [classes, setClasses] = useState<ClassData[]>([]);
   const [sections, setSections] = useState<SectionData[]>([]);
   const [searchTerm, setSearchTerm] = useState("");
@@ -145,68 +145,42 @@ export default function SectionManagement({ sub_modules }: SectionManagementProp
     try {
       setLoading(true);
       const grouped = Boolean(opts?.grouped);
-      const body: any = {
-        page: grouped ? 1 : currentPage,
-        limit: grouped ? -1 : itemsPerPage,
-        subtag: grouped ? null : (debouncedSearch ? debouncedSearch : null),
-      };
-      const res = await apiFetch(`${BASE_URL}/course/get_section`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', accept: 'application/json' },
-        body: JSON.stringify(body),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data?.message || data?.detail || 'Failed to load sections');
-      const items: any[] = Array.isArray(data?.sections)
-        ? data.sections
-        : Array.isArray(data?.data)
-          ? data.data
-          : [];
-      const mapped: SectionData[] = items.map((it: any) => ({
-        id: String(it.id ?? it._id ?? crypto.randomUUID()),
-        name: String(it.name ?? 'Untitled'),
-        classId: String(it.course_id ?? ''),
-        className: String(it.course_name ?? ''),
-        status: statusToLabel(it.status),
-        studentCount: Number(it.student_count ?? 0),
-        capacity: Number(it.capacity ?? 0),
-        createdAt: String(it.created_at ?? new Date().toISOString()),
-        updatedAt: String(it.updated_at ?? new Date().toISOString()),
-        courseIds: it.course_id != null ? [String(it.course_id)] : [],
-      }));
+      // Sections belong to the classes of the school's current academic year
+      const year = await activeYear();
+      const list = year ? await listClasses(year.id) : [];
+      const term = grouped ? '' : (debouncedSearch || '').toLowerCase();
+      const mapped: SectionData[] = [];
+      for (const c of list) {
+        const className = text(c.name) || `Class ${c.grade_level}`;
+        const secs: any[] = Array.isArray((c as any).sections) ? (c as any).sections : [];
+        for (const it of secs) {
+          const name = String(it.name ?? 'Untitled');
+          if (term && !name.toLowerCase().includes(term) && !className.toLowerCase().includes(term)) continue;
+          mapped.push({
+            id: String(it.id),
+            name,
+            classId: String(c.id),
+            className,
+            status: it.status === 'closed' ? 'Inactive' : 'Active',
+            studentCount: Number(it.student_count ?? 0),
+            capacity: Number(it.normal_limit ?? 0),
+            createdAt: String(it.created_at ?? ''),
+            updatedAt: String(it.updated_at ?? ''),
+            courseIds: [String(c.id)],
+          });
+        }
+      }
       setSections(mapped);
-
-      // Derive classes for grouped view
-      const uniqueClasses = new Map<string, ClassData>();
-      for (const s of mapped) {
-        if (!uniqueClasses.has(s.classId)) {
-          uniqueClasses.set(s.classId, {
-            id: s.classId,
-            name: s.className || `Class ${s.classId}`,
-            code: '',
-            status: 'Active',
-          } as any);
-        }
-      }
-      setClasses(Array.from(uniqueClasses.values()));
-
-      if (grouped) {
-        // No pagination in grouped view
-        setTotalPagesApi(null);
-        setTotalItems(items.length);
-      } else {
-        const pagesRaw: any = (data?.total ?? data?.total_pages ?? data?.totalPages);
-        const totalPagesFromApi: number | undefined = typeof pagesRaw === 'number' ? Math.abs(pagesRaw) : undefined;
-        if (typeof totalPagesFromApi === 'number' && totalPagesFromApi > 0) {
-          setTotalPagesApi(totalPagesFromApi);
-          setTotalItems(totalPagesFromApi * itemsPerPage);
-        } else {
-          setTotalPagesApi(null);
-          setTotalItems(items.length);
-        }
-      }
+      setClasses(list.map((c) => ({
+        id: String(c.id),
+        name: text(c.name) || `Class ${c.grade_level}`,
+        code: String(c.grade_level ?? ''),
+        status: c.status === 'closed' ? 'Inactive' : 'Active',
+      })));
+      setTotalPagesApi(null);
+      setTotalItems(mapped.length);
     } catch (e: any) {
-      toast.error(e?.message || 'Failed to load sections');
+      toast.error(errorMessage(e, 'Failed to load sections'));
       setSections([]);
       setClasses([]);
       setTotalPagesApi(null);
@@ -285,73 +259,39 @@ export default function SectionManagement({ sub_modules }: SectionManagementProp
   const handleDeleteConfirm = async () => {
     if (!deleteConfirmId) return;
     try {
-  const section = sections.find(s => s.id === deleteConfirmId);
-      const coursesIds: number[] = (section?.courseIds && section.courseIds.length > 0
-        ? section.courseIds
-        : section?.classId ? [section.classId] : [])
-        .map((x) => Number(x))
-        .filter((n) => !Number.isNaN(n));
-      const payload = {
-        id: Number(deleteConfirmId),
-        name: section?.name ?? "",
-        capacity: section?.capacity ?? 0,
-        status: 0,
-        courses: coursesIds,
-      };
-      const BASE_URL = (import.meta as any).env.VITE_API_BASE_URL || "";
-      const res = await apiFetch(`${BASE_URL}/course/add_section`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', accept: 'application/json' },
-        body: JSON.stringify(payload),
-      });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data?.message || data?.detail || 'Delete failed');
-  toast.success(data?.message || "Section deleted successfully");
+      await deleteSection(deleteConfirmId);
+  toast.success("Section deleted successfully");
   await loadSections({ grouped: viewMode === 'grouped' });
       setDeleteConfirmId(null);
     } catch (e: any) {
-      toast.error(e?.message || 'Failed to delete section');
+      toast.error(errorMessage(e, 'Failed to delete section'));
     }
   };
 
   const handleSaveSection = async (sectionData: Partial<SectionData>) => {
     try {
-      const BASE_URL = (import.meta as any).env.VITE_API_BASE_URL || "";
       const isUpdate = Boolean(editingSection?.id);
-      const effectiveCourseIds = isUpdate
-        ? (editingSection?.courseIds && editingSection.courseIds.length > 0
-            ? editingSection.courseIds
-            : editingSection?.classId
-              ? [editingSection.classId]
-              : [])
-        : ((sectionData as any).courseIds || []);
-      const coursesIds: number[] = (Array.isArray(effectiveCourseIds) ? effectiveCourseIds : [])
-        .map((x: string) => Number(x))
-        .filter((n: number) => !Number.isNaN(n));
-      const statusValue = sectionData.status === 'Inactive' ? 2 : 1;
-      const payload = {
-        id: isUpdate ? Number(editingSection!.id) : null,
-        name: sectionData.name || "",
-        capacity: sectionData.capacity ?? 25,
-        status: statusValue,
-        courses: coursesIds,
-      };
-      const res = await apiFetch(`${BASE_URL}/course/add_section`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', accept: 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data?.message || data?.detail || 'Save failed');
+      const capacity = sectionData.capacity ?? 25;
       if (isUpdate) {
-        toast.success(data?.message || "Section updated successfully");
+        const name = String(sectionData.name || editingSection!.name);
+        await updateSection(editingSection!.id, {
+          normal_limit: capacity,
+          status: sectionData.status === 'Inactive' ? 'closed' : 'open',
+          ...(name !== editingSection!.name ? { display_name: { en: `${editingSection!.className} ${name}`.trim() } } : {}),
+        });
+        toast.success("Section updated successfully");
       } else {
-        toast.success(data?.message || "Section created successfully");
+        // One section in each class picked
+        const ids: string[] = ((sectionData as any).courseIds || []).filter(Boolean);
+        for (const classId of ids) {
+          await createSection({ class_id: classId, name: String(sectionData.name || '').trim(), normal_limit: capacity });
+        }
+        toast.success("Section created successfully");
       }
       await loadSections({ grouped: viewMode === 'grouped' });
       setIsDialogOpen(false);
     } catch (e: any) {
-      toast.error(e?.message || 'Failed to save section');
+      toast.error(errorMessage(e, 'Failed to save section'));
     }
   };
 
@@ -813,7 +753,6 @@ interface SectionDialogProps {
 }
 
 function SectionDialog({ open, onOpenChange, sectionData, classes, onSave }: SectionDialogProps) {
-  const BASE_URL = (import.meta as any).env.VITE_API_BASE_URL || "";
   const isEdit = Boolean(sectionData?.id);
   const [formData, setFormData] = useState({
     name: "",
@@ -855,24 +794,12 @@ function SectionDialog({ open, onOpenChange, sectionData, classes, onSave }: Sec
     const fetchCourses = async () => {
       try {
         setLoadingCourses(true);
-        const res = await apiFetch(`${BASE_URL}/course/course_dd`, {
-          method: 'GET',
-          headers: { accept: 'application/json' },
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(data?.message || data?.detail || 'Failed to load courses');
-        const list: any[] = Array.isArray(data)
-          ? data
-          : Array.isArray(data?.courses)
-            ? data.courses
-            : Array.isArray(data?.data)
-              ? data.data
-              : [];
-        const mapped = list.map((it: any) => ({ id: String(it.id ?? it.value ?? it.course_id), name: String(it.name ?? it.label ?? it.course_name ?? 'Untitled') }))
-          .filter((it: any) => it.id && it.name);
+        const year = await activeYear();
+        const list = year ? await listClasses(year.id) : [];
+        const mapped = list.map((c) => ({ id: String(c.id), name: text(c.name) || `Class ${c.grade_level}` }));
         if (!cancelled) setCourseOptions(mapped);
       } catch (e: any) {
-        toast.error(e?.message || 'Unable to load courses');
+        toast.error(errorMessage(e, 'Unable to load classes'));
         if (!cancelled) setCourseOptions([]);
       } finally {
         if (!cancelled) setLoadingCourses(false);
@@ -880,7 +807,7 @@ function SectionDialog({ open, onOpenChange, sectionData, classes, onSave }: Sec
     };
     fetchCourses();
     return () => { cancelled = true; };
-  }, [open, BASE_URL]);
+  }, [open]);
 
   const handleSubmit = () => {
     if (!formData.name.trim()) {

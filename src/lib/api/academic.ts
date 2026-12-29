@@ -212,3 +212,43 @@ export function putPlan(classId: string, plan: { groups: Plan["groups"]; lines: 
 export function structure(yearId: string): Promise<{ classes: Array<SchoolClass & { sections: Section[] }> }> {
   return api.get(`/academic/structure`, { year_id: yearId });
 }
+
+function lineIn(l: PlanLine): PlanLine {
+  return {
+    subject_id: l.subject_id,
+    requirement: l.requirement,
+    group_key: l.group_key ?? null,
+    language_slot: l.language_slot ?? null,
+    periods_per_week: l.periods_per_week ?? 0,
+    assessed: l.assessed ?? "marks",
+    section_ids: l.section_ids ?? [],
+    stream_ids: l.stream_ids ?? [],
+  };
+}
+
+/**
+ * Add a subject to a class's plan, keeping the rest of the plan as it is. An optional
+ * subject goes in the class's "optional" group, which pupils may choose any number from.
+ * sectionIds limits it to some sections; empty means every section.
+ */
+export async function addSubjectToClass(
+  classId: string,
+  subjectId: string,
+  opts: { optional?: boolean; sectionIds?: string[] } = {},
+): Promise<Plan> {
+  const plan = await getPlan(classId);
+  const groups = (plan.groups || []).map((g) => ({ key: g.key, name: g.name, min_choose: g.min_choose, max_choose: g.max_choose }));
+  const lines = (plan.lines || []).filter((l) => l.subject_id !== subjectId).map(lineIn);
+  let group: string | null = null;
+  if (opts.optional) {
+    group = "optional";
+    if (!groups.some((g) => g.key === group)) groups.push({ key: group, name: { en: "Optional subjects" }, min_choose: 0, max_choose: 20 });
+  }
+  lines.push(lineIn({
+    subject_id: subjectId,
+    requirement: opts.optional ? "elective" : "compulsory",
+    group_key: group,
+    section_ids: opts.sectionIds || [],
+  }));
+  return putPlan(classId, { groups, lines, allow_problems: true });
+}
