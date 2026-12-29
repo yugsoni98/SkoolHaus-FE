@@ -69,6 +69,7 @@ export interface SubjectResult {
   passed: boolean | null;
   parts: Record<string, string>;
   missing: string[];
+  supplementary?: { percent: string; passed: boolean; absent: boolean };
 }
 
 export interface StudentResult {
@@ -109,7 +110,9 @@ export function getExamPlan(id: string): Promise<ExamPlan> {
   return api.get(`/exams/plans/${id}`);
 }
 
-export function createExamPlan(body: { year_id: string; class_id: string; name: string; pass_percent?: number; pass_each_kind?: boolean; scale_id?: string | null; components: Omit<Component, "id">[] }): Promise<ExamPlan> {
+export type BestOf = { of: string[]; count: number; weight: number };
+
+export function createExamPlan(body: { year_id: string; class_id: string; name: string; pass_percent?: number; pass_each_kind?: boolean; scale_id?: string | null; supplementary_max?: number; best_of?: BestOf[]; components: Omit<Component, "id">[] }): Promise<ExamPlan> {
   return api.post("/exams/plans", body);
 }
 
@@ -167,9 +170,57 @@ export async function downloadReportCard(planId: string, studentId: string, name
   save(await res.blob(), `report-card-${name.replace(/\s+/g, "-").toLowerCase()}.pdf`);
 }
 
-export async function downloadBoardExport(planId: string, board: "cbse" | "cisce" | "state"): Promise<void> {
-  const res = await api.get<Response>(`/exams/plans/${planId}/export`, { board }, { raw: true });
-  save(await res.blob(), `marks-${board}.csv`);
+export async function downloadBoardExport(planId: string, board: "cbse" | "cisce" | "state", format: "csv" | "xlsx" = "csv"): Promise<void> {
+  const res = await api.get<Response>(`/exams/plans/${planId}/export`, { board, format }, { raw: true });
+  save(await res.blob(), `marks-${board}.${format}`);
+}
+
+// Grade scales ------------------------------------------------------------------------------
+
+export type Band = { grade: string; from: number; to: number; remark?: string | null };
+
+export function createScale(body: { school_id?: string | null; name: string; bands: Band[] }): Promise<Scale> {
+  return api.post("/exams/scales", body);
+}
+
+export function updateScale(id: string, body: { name?: string; bands?: Band[] }): Promise<Scale> {
+  return api.patch(`/exams/scales/${id}`, body);
+}
+
+export function deleteScale(id: string): Promise<unknown> {
+  return api.del(`/exams/scales/${id}`);
+}
+
+// Marks sheets as files -----------------------------------------------------------------------
+
+export async function downloadSheet(sheetId: string, format: "xlsx" | "csv", name: string): Promise<void> {
+  const res = await api.get<Response>(`/exams/sheets/${sheetId}/download`, { format }, { raw: true });
+  save(await res.blob(), `${name}.${format}`);
+}
+
+export interface SheetUpload { rows: number; saved: number; errors: { row: number; problem: string }[] }
+
+/** Marks from the filled-in sheet (Excel or CSV), matched by admission number. */
+export function uploadSheet(sheetId: string, file: Blob, checkOnly: boolean): Promise<SheetUpload> {
+  return api.post(`/exams/sheets/${sheetId}/upload`, file, {
+    query: { check_only: checkOnly },
+    headers: { "Content-Type": file.type || "application/octet-stream" },
+  });
+}
+
+// Supplementary exams ---------------------------------------------------------------------------
+
+export interface SupplementaryRow extends StudentResult {
+  failed: string[];
+  entries: Record<string, { marks: string | null; max_marks: string; absent: boolean }>;
+}
+
+export async function supplementaryList(planId: string): Promise<SupplementaryRow[]> {
+  return items(await api.get(`/exams/plans/${planId}/supplementary`));
+}
+
+export function putSupplementary(planId: string, studentId: string, body: { subject: string; marks?: number | null; max_marks: number; absent?: boolean }): Promise<StudentResult> {
+  return api.put(`/exams/plans/${planId}/students/${studentId}/supplementary`, body);
 }
 
 export async function studentHpc(studentId: string, yearId: string): Promise<HpcEntry[]> {

@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from "react";
-import { createStudent, addGuardian, splitName, type Relation } from "../lib/api/people";
+import { createStudent, addGuardian, splitName, setIdentity, type Relation } from "../lib/api/people";
+import { StudentGovCard, EMPTY_GOV, govErrors, govProfile, type GovFields } from "./StudentGovFields";
 import { activeYear, listClasses, listYears, text, type SchoolClass } from "../lib/api/academic";
 import { errorMessage } from "../lib/api/client";
 import { motion } from "motion/react";
@@ -113,6 +114,7 @@ export default function StudentForm({ open, onOpenChange, studentData, mode, onS
   const [classes, setClasses] = useState<SchoolClass[]>([]);
   const [yearNames, setYearNames] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
+  const [gov, setGov] = useState<GovFields>(EMPTY_GOV);
 
   // Classes and sections of the current year, for the dropdowns
   useEffect(() => {
@@ -212,6 +214,11 @@ export default function StudentForm({ open, onOpenChange, studentData, mode, onS
 
   const handleSubmit = async () => {
     if (!validateStep(currentStep) || saving) return;
+    const govProblem = govErrors(gov);
+    if (govProblem) {
+      toast.error(govProblem);
+      return;
+    }
     const section = sectionChoices.find((x) => x.name === formData.section);
     if (!section) {
       toast.error('Choose a section of this year');
@@ -231,12 +238,21 @@ export default function StudentForm({ open, onOpenChange, studentData, mode, onS
         blood_group: formData.bloodGroup || null,
         social_category: social,
         admission_number: formData.admissionNo.trim() || null,
+        ...govProfile(gov),
         enrolment: {
           section_id: section.id,
           roll_number: Number.isFinite(roll) && roll > 0 ? roll : null,
           rte: formData.rteStatus === 'Yes',
+          ...(gov.previousStatus ? { previous_status: gov.previousStatus } : {}),
         },
-      });
+      } as Parameters<typeof createStudent>[0]);
+      if (gov.aadhaar || gov.pen || gov.apaar) {
+        await setIdentity(student.id, {
+          ...(gov.aadhaar ? { aadhaar: gov.aadhaar } : {}),
+          ...(gov.pen ? { pen: gov.pen } : {}),
+          ...(gov.apaar ? { apaar_id: gov.apaar } : {}),
+        }).catch((e) => toast.error(errorMessage(e, 'The student is saved, but the ID numbers were not')));
+      }
       const address = formData.address.trim() ? { lines: [formData.address.trim()] } : null;
       const parents: { relation: Relation; name: string; phone: string; occupation: string }[] = [
         { relation: 'father', name: formData.fatherName, phone: formData.fatherPhone, occupation: formData.fatherOccupation },
@@ -267,6 +283,7 @@ export default function StudentForm({ open, onOpenChange, studentData, mode, onS
       onOpenChange(false);
       setCurrentStep(1);
       setFormData(initialFormData);
+      setGov(EMPTY_GOV);
       setErrors({});
     } catch (e) {
       toast.error(errorMessage(e, 'Failed to save student'));
@@ -710,6 +727,8 @@ export default function StudentForm({ open, onOpenChange, studentData, mode, onS
                 />
               </div>
             </div>
+
+            <StudentGovCard value={gov} onChange={setGov} />
 
             <div className="space-y-2">
               <Label htmlFor="medicalConditions" className="text-sm font-medium text-gray-700">Medical Conditions/Allergies</Label>

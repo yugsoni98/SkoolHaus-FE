@@ -94,7 +94,17 @@ export function createStudent(body: {
   blood_group?: string | null;
   social_category?: "general" | "sc" | "st" | "obc" | null;
   admission_number?: string | null;
-  enrolment?: { section_id: string; roll_number?: number | null; rte?: boolean; joined_on?: string | null } | null;
+  admission_date?: string | null;
+  mother_tongue?: string | null;
+  minority?: string | null;
+  bpl?: boolean | null;
+  aay?: boolean | null;
+  ews?: boolean | null;
+  cwsn?: boolean | null;
+  impairment_code?: number | null;
+  disability_percent?: number | null;
+  indian_national?: boolean | null;
+  enrolment?: { section_id: string; roll_number?: number | null; rte?: boolean; joined_on?: string | null; previous_status?: string } | null;
 }): Promise<Student> {
   return api.post<Student>("/people/students", { ...body, school_id: school() });
 }
@@ -150,12 +160,95 @@ export interface ImportResult {
   error_count: number;
 }
 
-/** Checks a CSV of students, then saves it when every row is fine (all rows or none). */
-export function importStudents(yearId: string, csv: string, checkOnly: boolean): Promise<ImportResult> {
-  return api.post<ImportResult>("/people/import", csv, {
+/** Checks an Excel (.xlsx) or CSV file of students, then saves it when every row is fine
+ * (all rows or none). */
+export function importStudents(yearId: string, file: string | Blob, checkOnly: boolean): Promise<ImportResult> {
+  const isText = typeof file === "string";
+  return api.post<ImportResult>("/people/import", file, {
     query: { year_id: yearId, check_only: checkOnly },
-    headers: { "Content-Type": "text/csv" },
+    headers: { "Content-Type": isText ? "text/csv" : (file as Blob).type || "application/octet-stream" },
   });
+}
+
+export type SheetFormat = "xlsx" | "csv";
+
+function saveFile(blob: Blob, name: string): void {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
+/** Downloads a file the server makes, keeping the name it gives. */
+export async function downloadFrom(path: string, query: Record<string, string | number | boolean | undefined>, fallback: string): Promise<void> {
+  const res = await api.get<Response>(path, query, { raw: true });
+  const cd = res.headers.get("content-disposition") || "";
+  const name = /filename="([^"]+)"/.exec(cd)?.[1] || fallback;
+  saveFile(await res.blob(), name);
+}
+
+/** The import's columns with one sample row, as Excel or CSV. */
+export function downloadImportTemplate(format: SheetFormat): Promise<void> {
+  return downloadFrom("/people/import/template", { format }, `students-import-template.${format}`);
+}
+
+/** A year's students (or one section's) in the import's columns. */
+export function exportStudents(yearId: string, format: SheetFormat, sectionId?: string): Promise<void> {
+  return downloadFrom("/people/exports/students", { year_id: yearId, format, ...(sectionId ? { section_id: sectionId } : {}) }, `students.${format}`);
+}
+
+// Leaving and transfer certificates -----------------------------------------------------------
+
+export type LeaveKind = "transfer" | "dropout" | "relocation" | "other";
+
+export function leaveSchool(studentId: string, body: { on: string; reason: string; kind: LeaveKind }): Promise<Student> {
+  return api.post(`/people/students/${studentId}/leave`, body);
+}
+
+export interface TransferCertificate {
+  id: string;
+  serial_number: string;
+  copy: number;
+  duplicate: boolean;
+  issued_on: string;
+  status: "issued" | "cancelled" | string;
+  fields: Record<string, unknown>;
+  reissue_of: string | null;
+  cancel_reason: string | null;
+}
+
+export async function listTcs(studentId: string): Promise<TransferCertificate[]> {
+  const r = await api.get<{ items: TransferCertificate[] }>(`/people/students/${studentId}/transfer-certificates`);
+  return r.items || [];
+}
+
+export function issueTc(studentId: string, body: {
+  dues_cleared?: boolean; dues_override_reason?: string | null; reason_for_leaving?: string | null; conduct?: string;
+  qualified_for_promotion?: "yes" | "no" | "not_applicable"; games_and_activities?: string | null; remarks?: string | null;
+}): Promise<TransferCertificate> {
+  return api.post(`/people/students/${studentId}/transfer-certificate`, body);
+}
+
+export function duplicateTc(id: string): Promise<TransferCertificate> {
+  return api.post(`/people/transfer-certificates/${id}/duplicate`);
+}
+
+export function cancelTc(id: string, reason: string, reissue: boolean): Promise<{ cancelled: TransferCertificate; reissued?: TransferCertificate }> {
+  return api.post(`/people/transfer-certificates/${id}/cancel`, { reason, reissue });
+}
+
+export async function printTc(tc: TransferCertificate): Promise<void> {
+  const res = await api.get<Response>(`/people/transfer-certificates/${tc.id}/pdf`, undefined, { raw: true });
+  const url = URL.createObjectURL(await res.blob());
+  const w = window.open(url, "_blank");
+  if (!w) saveFile(await (await fetch(url)).blob(), `TC-${tc.serial_number.replace(/\//g, "-")}.pdf`);
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+export function setIdentity(studentId: string, body: { aadhaar?: string | null; name_as_aadhaar?: string | null; pen?: string | null; apaar_id?: string | null }): Promise<unknown> {
+  return api.post(`/people/students/${studentId}/identity`, body);
 }
 
 export const IMPORT_SAMPLE =
