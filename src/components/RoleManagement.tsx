@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import {
   Shield,
@@ -25,7 +25,10 @@ import { Checkbox } from "./ui/checkbox";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "./ui/alert-dialog";
 import { toast } from "sonner";
 import { Skeleton } from "./ui/skeleton";
-import { apiFetch } from "../utils/api";
+import { errorMessage } from "../lib/api/client";
+import { text } from "../lib/api/academic";
+import { Assignment, PermissionDef, createRole, deleteRole, listAssignments, listPermissions, listRoles, updateRole } from "../lib/api/access";
+import { ModuleInfo, allModules } from "../lib/api/platform";
 
 interface Role {
   id: string;
@@ -58,7 +61,6 @@ interface RoleManagementProps {
 }
 
 export default function RoleManagement({ sub_modules }: RoleManagementProps) {
-  const baseUrl = (import.meta as any).env.VITE_API_BASE_URL;
   const [roles, setRoles] = useState<Role[]>(mockRoles);
   const [loading, setLoading] = useState<boolean>(false);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -93,37 +95,31 @@ export default function RoleManagement({ sub_modules }: RoleManagementProps) {
     }
   }, [sub_modules]);
 
+  // The numbered checkboxes below stand for permission codes; this keeps the mapping.
+  const codeByIdRef = useRef<Map<number, string>>(new Map());
+
   // Loader reusable to refresh list
   const loadRoles = async () => {
     setLoading(true);
     setLoadError(null);
     try {
-      const res = await apiFetch(`${baseUrl}/institute/get_roles`, {
-        headers: {
-          accept: "application/json",
-        }
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        throw new Error(data?.detail || data?.message || "Failed to load roles");
-      }
-      if (Array.isArray(data?.roles)) {
-        const mapped: Role[] = data.roles.map((r: any) => ({
-          id: String(r.id),
-          name: r.name || "Unnamed Role",
-          description: r.description || "",
-          permissions: [], // Permissions not provided in this endpoint
-          permissionCount: r.permission_count ?? 0,
-          assignedUsers: r.user_count ?? 0,
-          isSystem: !!r.system_role,
-          createdAt: new Date().toISOString().split('T')[0]
-        }));
-        setRoles(mapped);
-      } else {
-        setRoles([]);
-      }
+      const [list, assignments] = await Promise.all([
+        listRoles(),
+        listAssignments().catch(() => [] as Assignment[]),
+      ]);
+      const mapped: Role[] = list.map((r) => ({
+        id: String(r.id),
+        name: text(r.name) || "Unnamed Role",
+        description: r.template_key ? "Built-in role" : "",
+        permissions: r.codes || [],
+        permissionCount: (r.codes || []).length,
+        assignedUsers: assignments.filter((a) => a.role_id === r.id).length,
+        isSystem: !!r.system,
+        createdAt: "",
+      }));
+      setRoles(mapped);
     } catch (err: any) {
-      const msg = err?.message || "Error fetching roles";
+      const msg = errorMessage(err, "Error fetching roles");
       setLoadError(msg);
       toast.error(msg);
     } finally {
@@ -134,7 +130,7 @@ export default function RoleManagement({ sub_modules }: RoleManagementProps) {
   // Fetch roles from backend on mount
   useEffect(() => {
     loadRoles();
-  }, [baseUrl]);
+  }, []);
 
   // Filter roles based on search
   const filteredRoles = roles.filter(role =>
@@ -160,7 +156,7 @@ export default function RoleManagement({ sub_modules }: RoleManagementProps) {
     // System roles are editable (but not deletable)
     setEditingRole(role);
     setIsDialogOpen(true);
-    loadRolePermissions(Number(role.id));
+    loadRolePermissions(role.id);
   };
 
   const handleDeleteClick = (id: string) => {
@@ -184,26 +180,11 @@ export default function RoleManagement({ sub_modules }: RoleManagementProps) {
       return;
     }
     try {
-      const res = await apiFetch(`${baseUrl}/institute/add_role`, {
-        method: "POST",
-        headers: {
-          accept: "application/json",
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          id: Number(role.id),
-          name: role.name,
-          description: role.description,
-          permission: [],
-          status: 0
-        })
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data?.detail || data?.message || "Failed to delete role");
-      toast.success(data?.message || "Role deleted successfully");
+      await deleteRole(role.id);
+      toast.success("Role deleted successfully");
       await loadRoles();
     } catch (err: any) {
-      toast.error(err?.message || "Error deleting role");
+      toast.error(errorMessage(err, "Error deleting role"));
     } finally {
       setDeleteConfirmId(null);
     }
@@ -211,37 +192,22 @@ export default function RoleManagement({ sub_modules }: RoleManagementProps) {
 
   const handleSaveRole = async (roleData: Partial<Role>) => {
     if (savingRole) return;
-    // Build permission payload grouped by module
-    const permission = permissionModules.map(m => ({
-      module_id: m.moduleId,
-      sub_module_ids: m.subModules
-        .filter(sm => selectedSubmoduleIds.includes(sm.id))
-        .map(sm => sm.id)
-    }));
-    const payload = {
-      id: editingRole ? Number(editingRole.id) : null,
-      name: roleData.name || "",
-      description: roleData.description || "",
-      permission,
-      status: 1
-    };
+    const codes = selectedSubmoduleIds
+      .map((id) => codeByIdRef.current.get(id))
+      .filter((c): c is string => !!c);
+    const name = { en: String(roleData.name || "").trim() };
     try {
       setSavingRole(true);
-      const res = await apiFetch(`${baseUrl}/institute/add_role`, {
-        method: "POST",
-        headers: {
-          accept: "application/json",
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(payload)
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data?.detail || data?.message || (editingRole ? "Failed to update role" : "Failed to create role"));
-      toast.success(data?.message || (editingRole ? "Role updated successfully" : "Role created successfully"));
+      if (editingRole) {
+        await updateRole(editingRole.id, { name, codes });
+      } else {
+        await createRole({ name, codes });
+      }
+      toast.success(editingRole ? "Role updated successfully" : "Role created successfully");
       setIsDialogOpen(false);
       await loadRoles();
     } catch (err: any) {
-      toast.error(err?.message || "Error saving role");
+      toast.error(errorMessage(err, "Error saving role"));
     } finally {
       setSavingRole(false);
     }
@@ -279,33 +245,37 @@ export default function RoleManagement({ sub_modules }: RoleManagementProps) {
     return checked > 0 && checked < mod.subModules.length;
   };
 
-  async function loadRolePermissions(roleId: number | null) {
+  async function loadRolePermissions(roleId: string | null) {
     try {
       setPermissionsLoading(true);
       setPermissionModules([]);
       setSelectedSubmoduleIds([]);
-      const res = await apiFetch(`${baseUrl}/institute/get_role_permissions`, {
-        method: "POST",
-        headers: {
-          accept: "application/json",
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ role_id: roleId })
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        throw new Error(data?.detail || data?.message || "Failed to load permissions");
+      const [perms, modules] = await Promise.all([listPermissions(), allModules().catch(() => [] as ModuleInfo[])]);
+      const moduleName = new Map(modules.map((m) => [m.key, m.name?.en || m.key]));
+      // Group the codes by module, numbering each so the checkboxes work as before
+      const byModule = new Map<string, PermissionDef[]>();
+      for (const p of perms) {
+        if (!byModule.has(p.module_key)) byModule.set(p.module_key, []);
+        byModule.get(p.module_key)!.push(p);
       }
-      const mods: PermissionModule[] = (data.all_modules || []).map((m: ApiModule) => ({
-        moduleId: m.module_id,
-        moduleName: m.module_name,
-        subModules: (m.sub_modules || []).map(sm => ({ id: sm.id, name: sm.name }))
+      const codeById = new Map<number, string>();
+      let next = 1;
+      const mods: PermissionModule[] = Array.from(byModule.entries()).map(([key, list], i) => ({
+        moduleId: i + 1,
+        moduleName: moduleName.get(key) || key,
+        subModules: list.map((p) => {
+          const id = next++;
+          codeById.set(id, p.code);
+          return { id, name: p.description || p.code };
+        }),
       }));
-      const preselected: number[] = (data.all_modules || []).flatMap((m: ApiModule) => (m.sub_modules || []).filter(sm => sm.selected).map(sm => sm.id));
+      codeByIdRef.current = codeById;
+      const held = new Set(roleId ? roles.find((r) => r.id === roleId)?.permissions || [] : []);
+      const preselected = Array.from(codeById.entries()).filter(([, code]) => held.has(code)).map(([id]) => id);
       setPermissionModules(mods);
       setSelectedSubmoduleIds(preselected);
     } catch (err: any) {
-      toast.error(err?.message || "Error fetching permissions");
+      toast.error(errorMessage(err, "Error fetching permissions"));
     } finally {
       setPermissionsLoading(false);
     }
