@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
 import { motion } from "motion/react";
-import { GraduationCap, Plus, Save, Send, CheckCircle2, RotateCcw, Download, Calculator, FileText, Trash2, Award, ClipboardList, Users } from "lucide-react";
+import { GraduationCap, Plus, Save, Send, CheckCircle2, RotateCcw, Download, Calculator, FileText, Trash2, Award, ClipboardList, Users, Upload } from "lucide-react";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import { Badge } from "./ui/badge";
@@ -15,11 +15,14 @@ import { toast } from "sonner@2.0.3";
 import {
   listPlans, getExamPlan, createExamPlan, planSheets, openSheet, saveMarks, submitSheet, approveSheet, reopenSheet,
   compute, results, setRemark, publishResults, downloadReportCard, downloadBoardExport, studentHpc, saveHpc,
+  downloadSheet, uploadSheet, listScales, type Scale, type BestOf,
   type ExamPlan, type Component, type Sheet, type SheetRow, type StudentResult, type HpcEntry, type HpcGoal, type HpcLevel,
 } from "../lib/api/exams";
 import { activeYear, listClasses, listSubjects, getPlan, text, type SchoolClass, type Year, type Subject } from "../lib/api/academic";
 import { listStudents, type StudentRow } from "../lib/api/people";
 import { errorMessage, ApiError } from "../lib/api/client";
+import { canDo } from "../lib/api/session";
+import { SupplementaryPanel, ScalesPanel } from "./ExamExtras";
 
 interface ExamManagementProps {
   sub_modules?: { id: number; name: string }[];
@@ -74,6 +77,7 @@ const TONE: Record<string, string> = {
   pass: "bg-emerald-50 text-emerald-700 border-emerald-200",
   fail: "bg-red-50 text-red-700 border-red-200",
   supplementary: "bg-orange-50 text-orange-700 border-orange-200",
+  supp_passed: "bg-emerald-50 text-emerald-700 border-emerald-200",
   incomplete: "bg-slate-50 text-slate-700 border-slate-200",
 };
 
@@ -109,7 +113,12 @@ export default function ExamManagement({ sub_modules = [] }: ExamManagementProps
 
   // New plan
   const [planOpen, setPlanOpen] = useState(false);
-  const [draft, setDraft] = useState<{ class_id: string; name: string; pass: string; each: boolean; components: Omit<Component, "id">[] }>({ class_id: "", name: "", pass: "33", each: false, components: PRESETS.cbse_middle.components });
+  const [draft, setDraft] = useState<{ class_id: string; name: string; pass: string; each: boolean; scale_id?: string; supp?: string; best?: { of: string[]; count: string; weight: string }[]; components: Omit<Component, "id">[] }>({ class_id: "", name: "", pass: "33", each: false, components: PRESETS.cbse_middle.components });
+  const [scales, setScales] = useState<Scale[]>([]);
+  const [upload, setUpload] = useState<{ file: File; rows: number; errors: { row: number; problem: string }[] } | null>(null);
+  const canEnterSupp = canDo("exams.marks.approve");
+  const loadScales = useCallback(() => { listScales().then(setScales).catch(() => setScales([])); }, []);
+  useEffect(() => { if (planOpen) loadScales(); }, [planOpen, loadScales]);
 
   // Progress card
   const [hpcStudent, setHpcStudent] = useState("");
@@ -246,6 +255,22 @@ export default function ExamManagement({ sub_modules = [] }: ExamManagementProps
     await loadSheets();
   }, andSubmit ? "Marks submitted for approval" : "Marks saved");
 
+  const checkUpload = (file: File) => run(async () => {
+    if (!sheet) return;
+    if (!/\.(xlsx|csv)$/i.test(file.name)) throw new Error("Upload the sheet as Excel (.xlsx) or CSV");
+    const r = await uploadSheet(sheet.id, file, true);
+    setUpload({ file, rows: r.rows, errors: r.errors });
+  });
+
+  const saveUpload = () => run(async () => {
+    if (!sheet || !upload) return;
+    const r = await uploadSheet(sheet.id, upload.file, false);
+    setUpload(null);
+    await loadSheet();
+    await loadSheets();
+    toast.success(`${r.saved} students' marks saved from the file`);
+  });
+
   const approve = () => run(async () => {
     if (!sheet) return;
     await approveSheet(sheet.id);
@@ -284,15 +309,22 @@ export default function ExamManagement({ sub_modules = [] }: ExamManagementProps
 
   const savePlan = () => run(async () => {
     if (!year || !draft.class_id || !draft.name.trim()) throw new Error("Choose the class and name the plan");
-    const total = draft.components.reduce((a, c) => a + Number(c.weight || 0), 0);
+    const grouped = new Set((draft.best || []).flatMap((g) => g.of));
+    const total = draft.components.filter((c) => !grouped.has(c.code.trim().toUpperCase())).reduce((a, c) => a + Number(c.weight || 0), 0)
+      + (draft.best || []).filter((g) => g.of.length).reduce((a, g) => a + Number(g.weight || 0), 0);
     if (Math.round(total) !== 100) throw new Error(`Weights add up to ${total}%, they should add up to 100%`);
     if (draft.components.some((c) => !c.code.trim() || !c.name.trim() || !(Number(c.max_marks) > 0))) throw new Error("Fill in every exam's code, name and maximum marks");
+    const best: BestOf[] = (draft.best || []).filter((g) => g.of.length).map((g) => ({ of: g.of, count: Number(g.count) || 1, weight: Number(g.weight) || 0 }));
+    if (best.some((g) => g.of.length < 2 || g.count >= g.of.length + 1 || !(g.weight > 0))) throw new Error("A best-of group needs two or more exams, how many count, and a weight");
     const p = await createExamPlan({
       year_id: year.id,
       class_id: draft.class_id,
       name: draft.name.trim(),
       pass_percent: Number(draft.pass) || 33,
       pass_each_kind: draft.each,
+      scale_id: draft.scale_id || null,
+      supplementary_max: Math.min(Math.max(parseInt(draft.supp || "1", 10) || 0, 0), 5),
+      best_of: best,
       components: draft.components.map((c) => ({ ...c, code: c.code.trim().toUpperCase(), max_marks: Number(c.max_marks), weight: Number(c.weight) })),
     });
     setPlans(await listPlans(year.id));
@@ -376,8 +408,15 @@ export default function ExamManagement({ sub_modules = [] }: ExamManagementProps
             <TabsTrigger value="marks">Marks Entry</TabsTrigger>
             <TabsTrigger value="results">Results</TabsTrigger>
             <TabsTrigger value="hpc">Progress Card</TabsTrigger>
+            <TabsTrigger value="supplementary">Supplementary</TabsTrigger>
             <TabsTrigger value="plan">Exam Plan</TabsTrigger>
+            {canManage && <TabsTrigger value="scales">Grade Scales</TabsTrigger>}
           </TabsList>
+
+          <TabsContent value="supplementary">
+            {tab === "supplementary" && planId && <SupplementaryPanel planId={planId} canEnter={canEnterSupp} nameOf={(id) => names[id]?.name || "Student"} />}
+          </TabsContent>
+          {canManage && <TabsContent value="scales">{tab === "scales" && <ScalesPanel onChanged={loadScales} />}</TabsContent>}
 
           {/* Marks entry -------------------------------------------------------------------- */}
           <TabsContent value="marks">
@@ -410,7 +449,15 @@ export default function ExamManagement({ sub_modules = [] }: ExamManagementProps
                     <Badge className={`${TONE[sheet.status] || ""} border font-medium`}>{sheet.status === "submitted" ? "Waiting for approval" : label(sheet.status)}</Badge>
                     <span className="text-sm text-gray-500">Out of {max}</span>
                   </div>
-                  <div className="flex gap-2">
+                  <div className="flex flex-wrap gap-2">
+                    <Button variant="outline" size="sm" disabled={busy} title="Download this sheet to fill in Excel" onClick={() => run(() => downloadSheet(sheet.id, "xlsx", `marks-${sheet.component}-${subjectName(sheet.subject_id)}`))} className="flex items-center gap-2 border-gray-200 hover:border-primary hover:text-primary"><Download className="w-4 h-4" />Excel</Button>
+                    <Button variant="outline" size="sm" disabled={busy} onClick={() => run(() => downloadSheet(sheet.id, "csv", `marks-${sheet.component}-${subjectName(sheet.subject_id)}`))} className="flex items-center gap-2 border-gray-200 hover:border-primary hover:text-primary"><Download className="w-4 h-4" />CSV</Button>
+                    {editable && (
+                      <label className={`inline-flex items-center gap-2 h-8 px-3 rounded-md border border-gray-200 text-sm font-medium cursor-pointer hover:border-primary hover:text-primary ${busy ? "opacity-50 pointer-events-none" : ""}`}>
+                        <Upload className="w-4 h-4" />Upload
+                        <input type="file" accept=".xlsx,.csv" className="hidden" onChange={(ev) => { const f = ev.target.files?.[0]; ev.target.value = ""; if (f) void checkUpload(f); }} />
+                      </label>
+                    )}
                     {editable && (
                       <>
                         <Button variant="outline" size="sm" disabled={busy} onClick={() => save(false)} className="flex items-center gap-2 border-gray-200 hover:border-primary hover:text-primary"><Save className="w-4 h-4" />Save</Button>
@@ -480,6 +527,7 @@ export default function ExamManagement({ sub_modules = [] }: ExamManagementProps
               <div className="flex flex-wrap gap-2">
                 <Button variant="outline" disabled={busy} onClick={runCompute} className="flex items-center gap-2 border-gray-200 hover:border-primary hover:text-primary"><Calculator className="w-4 h-4" />Work Out Results</Button>
                 <Button variant="outline" disabled={busy || !planId} onClick={() => run(() => downloadBoardExport(planId, "cbse"))} className="flex items-center gap-2 border-gray-200 hover:border-primary hover:text-primary"><Download className="w-4 h-4" />Board CSV</Button>
+                <Button variant="outline" disabled={busy || !planId} onClick={() => run(() => downloadBoardExport(planId, "cbse", "xlsx"))} className="flex items-center gap-2 border-gray-200 hover:border-primary hover:text-primary"><Download className="w-4 h-4" />Board Excel</Button>
                 {canManage && (
                   <Button disabled={busy || !rows.length || rows.some((r) => r.result === "incomplete")} onClick={runPublish} className="flex items-center gap-2 bg-primary hover:bg-primary/90"><Send className="w-4 h-4" />Publish Results</Button>
                 )}
@@ -673,9 +721,25 @@ export default function ExamManagement({ sub_modules = [] }: ExamManagementProps
                 </Select>
               </div>
             </div>
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <Label className="text-sm font-medium text-gray-700">Grade Scale</Label>
+                <Select value={draft.scale_id || ""} onValueChange={(v) => setDraft((d) => ({ ...d, scale_id: v }))}>
+                  <SelectTrigger className="h-11 border-gray-200 focus:border-primary"><SelectValue placeholder="CBSE 8-point (default)" /></SelectTrigger>
+                  <SelectContent>{scales.map((sc) => <SelectItem key={sc.id} value={sc.id}>{sc.name}</SelectItem>)}</SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
+                <Label className="text-sm font-medium text-gray-700">Supplementary allowed in up to</Label>
+                <Select value={draft.supp || "1"} onValueChange={(v) => setDraft((d) => ({ ...d, supp: v }))}>
+                  <SelectTrigger className="h-11 border-gray-200 focus:border-primary"><SelectValue /></SelectTrigger>
+                  <SelectContent>{["0", "1", "2", "3", "4", "5"].map((n) => <SelectItem key={n} value={n}>{n === "0" ? "No supplementary" : `${n} subject${n === "1" ? "" : "s"}`}</SelectItem>)}</SelectContent>
+                </Select>
+              </div>
+            </div>
             <label className="flex items-center gap-2 text-sm text-gray-700">
               <Checkbox checked={draft.each} onCheckedChange={(v) => setDraft((d) => ({ ...d, each: v === true }))} />
-              Students must pass theory and internal assessment separately
+              Students must pass theory, practical and internal assessment separately
             </label>
             <div className="space-y-2">
               <div className="grid grid-cols-12 gap-2 text-xs font-medium text-gray-500 px-1">
@@ -703,16 +767,73 @@ export default function ExamManagement({ sub_modules = [] }: ExamManagementProps
               })}
               <div className="flex items-center justify-between">
                 <Button size="sm" variant="ghost" onClick={() => setDraft((d) => ({ ...d, components: [...d.components, { code: "", name: "", kind: "theory", max_marks: 100, weight: 0 }] }))} className="text-primary"><Plus className="w-3 h-3 mr-1" />Add exam</Button>
-                <span className={`text-sm ${Math.round(draft.components.reduce((a, c) => a + Number(c.weight || 0), 0)) === 100 ? "text-gray-600" : "text-red-600"}`}>
-                  Weights add up to {draft.components.reduce((a, c) => a + Number(c.weight || 0), 0)}%
-                </span>
+                {(() => {
+                  const grouped = new Set((draft.best || []).flatMap((g) => g.of));
+                  const t = draft.components.filter((c) => !grouped.has(c.code.trim().toUpperCase())).reduce((a, c) => a + Number(c.weight || 0), 0)
+                    + (draft.best || []).filter((g) => g.of.length).reduce((a, g) => a + Number(g.weight || 0), 0);
+                  return <span className={`text-sm ${Math.round(t) === 100 ? "text-gray-600" : "text-red-600"}`}>Weights add up to {t}%</span>;
+                })()}
               </div>
+            </div>
+            <div className="space-y-2 p-4 rounded-xl bg-gray-50">
+              <div className="flex items-center justify-between">
+                <div>
+                  <div className="text-sm font-medium text-gray-700">Best of</div>
+                  <div className="text-xs text-gray-500">For example, the best 2 of 3 periodic tests count for 10%. Grouped exams' own weights are not used.</div>
+                </div>
+                <Button size="sm" variant="ghost" className="text-primary" onClick={() => setDraft((d) => ({ ...d, best: [...(d.best || []), { of: [], count: "2", weight: "10" }] }))}><Plus className="w-3 h-3 mr-1" />Add group</Button>
+              </div>
+              {(draft.best || []).map((g, gi) => {
+                const setG = (patch: Partial<typeof g>) => setDraft((d) => ({ ...d, best: (d.best || []).map((x, j) => (j === gi ? { ...x, ...patch } : x)) }));
+                const codes = draft.components.map((c) => c.code.trim().toUpperCase()).filter(Boolean);
+                return (
+                  <div key={gi} className="flex flex-wrap items-center gap-3 pt-2">
+                    <span className="text-sm text-gray-700">Best</span>
+                    <Input value={g.count} onChange={(e) => setG({ count: e.target.value })} inputMode="numeric" className="h-9 w-14 border-gray-200 font-mono" />
+                    <span className="text-sm text-gray-700">of</span>
+                    {codes.map((code) => (
+                      <label key={code} className="flex items-center gap-1 text-sm font-mono">
+                        <Checkbox checked={g.of.includes(code)} onCheckedChange={(v) => setG({ of: v === true ? [...g.of, code] : g.of.filter((x) => x !== code) })} />{code}
+                      </label>
+                    ))}
+                    <span className="text-sm text-gray-700">counts</span>
+                    <Input value={g.weight} onChange={(e) => setG({ weight: e.target.value })} inputMode="numeric" className="h-9 w-16 border-gray-200 font-mono" />
+                    <span className="text-sm text-gray-700">%</span>
+                    <Button variant="ghost" size="sm" onClick={() => setDraft((d) => ({ ...d, best: (d.best || []).filter((_, j) => j !== gi) }))} className="h-9 px-2 text-gray-400 hover:text-red-600"><Trash2 className="w-4 h-4" /></Button>
+                  </div>
+                );
+              })}
             </div>
             <div className="flex gap-3 pt-2">
               <Button variant="outline" className="flex-1 h-11 border-gray-200" onClick={() => setPlanOpen(false)}>Cancel</Button>
               <Button className="flex-1 h-11 bg-primary hover:bg-primary/90" disabled={busy} onClick={savePlan}>Create Plan</Button>
             </div>
           </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Marks from a file ------------------------------------------------------------------------- */}
+      <Dialog open={upload !== null} onOpenChange={(o) => !o && setUpload(null)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Marks from {upload?.file.name}</DialogTitle>
+            <DialogDescription>{upload && upload.errors.length ? "Fix these rows in the file and upload it again. Nothing was saved." : "Every row checks out. Blank marks leave a student as they are."}</DialogDescription>
+          </DialogHeader>
+          {upload && (
+            <div className="space-y-4 mt-2">
+              {upload.errors.length > 0 ? (
+                <div className="space-y-1 max-h-60 overflow-y-auto">
+                  {upload.errors.map((e, i) => <div key={i} className="text-sm text-red-600">Row {e.row}: {e.problem}</div>)}
+                </div>
+              ) : (
+                <div className="p-4 rounded-xl bg-gray-50 text-sm text-gray-700">{upload.rows} students' marks ready to save.</div>
+              )}
+              <div className="flex gap-3 pt-2">
+                <Button variant="outline" className="flex-1 h-11 border-gray-200" onClick={() => setUpload(null)}>Cancel</Button>
+                <Button className="flex-1 h-11 bg-primary hover:bg-primary/90" disabled={busy || upload.errors.length > 0 || upload.rows === 0} onClick={saveUpload}>Save Marks</Button>
+              </div>
+            </div>
+          )}
         </DialogContent>
       </Dialog>
 

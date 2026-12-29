@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect, useCallback } from "react";
-import { listStudents, studentGuardians, importStudents, IMPORT_SAMPLE } from "../lib/api/people";
+import { listStudents, studentGuardians, importStudents, downloadImportTemplate, exportStudents } from "../lib/api/people";
+import StudentLeaving from "./StudentLeaving";
 import { listYears, listClasses, activeYear, text } from "../lib/api/academic";
 import { errorMessage } from "../lib/api/client";
 import { studentTotals } from "../lib/api/fees";
@@ -28,7 +29,8 @@ import {
   User,
   UserCheck,
   DollarSign,
-  TrendingUp
+  TrendingUp,
+  LogOut
 } from "lucide-react";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
@@ -222,6 +224,8 @@ export default function StudentManagement({ onBack }: StudentManagementProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentPage, students.length, searchTerm, selectedClass, selectedSection, selectedStatus, selectedYear]);
 
+  const [leaving, setLeaving] = useState<{ id: string; name: string } | null>(null);
+
   const handleDelete = (studentId: string) => {
     // A student's record is kept; leaving the school is recorded with a transfer certificate.
     void studentId;
@@ -255,8 +259,12 @@ export default function StudentManagement({ onBack }: StudentManagementProps) {
     const file = event.target.files?.[0];
     event.target.value = '';
     if (!file) return;
-    if (!/\.csv$/i.test(file.name)) {
-      toast.error('Save the sheet as CSV first, then upload that file');
+    if (!/\.(csv|xlsx)$/i.test(file.name)) {
+      toast.error('Upload an Excel (.xlsx) or CSV file. Older .xls files need saving as .xlsx first.');
+      return;
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      toast.error('The file is over 2 MB. Split it into smaller files.');
       return;
     }
     setUploadStep(2);
@@ -269,9 +277,9 @@ export default function StudentManagement({ onBack }: StudentManagementProps) {
     try {
       const year = await activeYear();
       if (!year) return fail('Set up an active academic year first');
-      const csv = await file.text();
+      const body: string | Blob = /\.xlsx$/i.test(file.name) ? file : await file.text();
       setUploadProgress(40);
-      const checked = await importStudents(year.id, csv, true);
+      const checked = await importStudents(year.id, body, true);
       if (checked.error_count > 0) {
         const first = checked.errors[0] as any;
         const where = first?.line ? `Line ${first.line}: ` : '';
@@ -279,7 +287,7 @@ export default function StudentManagement({ onBack }: StudentManagementProps) {
         return fail(`${checked.error_count} row(s) need fixing. ${where}${what}`);
       }
       setUploadProgress(70);
-      const saved = await importStudents(year.id, csv, false);
+      const saved = await importStudents(year.id, body, false);
       setUploadProgress(100);
       setUploadStep(3);
       toast.success(`${saved.saved} students imported from "${file.name}"`);
@@ -294,14 +302,20 @@ export default function StudentManagement({ onBack }: StudentManagementProps) {
     }
   };
 
-  const downloadSample = () => {
-    const url = URL.createObjectURL(new Blob([IMPORT_SAMPLE], { type: 'text/csv' }));
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'students-sample.csv';
-    a.click();
-    URL.revokeObjectURL(url);
-    toast.info("Sample file downloaded!");
+  const downloadSample = (format: 'xlsx' | 'csv' = 'xlsx') => {
+    downloadImportTemplate(format)
+      .then(() => toast.info(format === 'xlsx' ? 'Excel template downloaded' : 'CSV template downloaded'))
+      .catch((e) => toast.error(errorMessage(e, 'Couldn\'t download the template')));
+  };
+
+  const downloadList = async (format: 'xlsx' | 'csv') => {
+    try {
+      const year = await activeYear();
+      if (!year) { toast.error('Set up an active academic year first'); return; }
+      await exportStudents(year.id, format);
+    } catch (e) {
+      toast.error(errorMessage(e, 'Couldn\'t download the student list'));
+    }
   };
 
   const resetFilters = () => {
@@ -336,6 +350,20 @@ export default function StudentManagement({ onBack }: StudentManagementProps) {
         </div>
 
         <div className="flex items-center gap-3">
+          {canDo("people.export", true) && (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="outline" className="flex items-center gap-2 border-gray-200 hover:border-primary hover:text-primary transition-colors">
+                  <Download className="w-4 h-4" />
+                  <span className="hidden sm:inline">Download</span>
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-44">
+                <DropdownMenuItem onClick={() => downloadList('xlsx')} className="flex items-center gap-2"><FileText className="w-4 h-4" />Excel (.xlsx)</DropdownMenuItem>
+                <DropdownMenuItem onClick={() => downloadList('csv')} className="flex items-center gap-2"><FileText className="w-4 h-4" />CSV</DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
           <Button 
             onClick={() => setShowBulkUpload(true)}
             variant="outline" 
@@ -632,11 +660,11 @@ export default function StudentManagement({ onBack }: StudentManagementProps) {
                         Edit
                       </DropdownMenuItem>
                       <DropdownMenuItem 
-                        onClick={() => handleDelete(student.id)}
-                        className="text-red-600 flex items-center gap-2"
+                        onClick={() => setLeaving({ id: student.id, name: student.name })}
+                        className={`${student.status === 'Active' ? 'text-red-600' : ''} flex items-center gap-2`}
                       >
-                        <Trash2 className="w-4 h-4" />
-                        Delete
+                        {student.status === 'Active' ? <LogOut className="w-4 h-4" /> : <FileText className="w-4 h-4" />}
+                        {student.status === 'Active' ? 'Leaves School' : 'Transfer Certificate'}
                       </DropdownMenuItem>
                     </DropdownMenuContent>
                   </DropdownMenu>
@@ -1033,7 +1061,7 @@ export default function StudentManagement({ onBack }: StudentManagementProps) {
               Bulk Upload Students
             </DialogTitle>
             <DialogDescription>
-              Upload multiple student records using a CSV file
+              Upload many students at once from an Excel (.xlsx) or CSV file
             </DialogDescription>
           </DialogHeader>
           
@@ -1046,17 +1074,27 @@ export default function StudentManagement({ onBack }: StudentManagementProps) {
                 >
                   <Upload className="w-12 h-12 text-gray-400 mx-auto mb-4" />
                   <p className="text-gray-700 font-medium mb-2">Click to upload or drag and drop</p>
-                  <p className="text-sm text-gray-500">CSV files supported • Max 2MB</p>
+                  <p className="text-sm text-gray-500">Excel or CSV • Max 2MB</p>
                 </div>
                 
-                <Button 
-                  variant="outline" 
-                  className="w-full border-gray-200 hover:border-primary hover:text-primary"
-                  onClick={downloadSample}
-                >
-                  <Download className="w-4 h-4 mr-2" />
-                  Download Sample File
-                </Button>
+                <div className="grid grid-cols-2 gap-3">
+                  <Button 
+                    variant="outline" 
+                    className="w-full border-gray-200 hover:border-primary hover:text-primary"
+                    onClick={() => downloadSample('xlsx')}
+                  >
+                    <Download className="w-4 h-4 mr-2" />
+                    Excel Template
+                  </Button>
+                  <Button 
+                    variant="outline" 
+                    className="w-full border-gray-200 hover:border-primary hover:text-primary"
+                    onClick={() => downloadSample('csv')}
+                  >
+                    <Download className="w-4 h-4 mr-2" />
+                    CSV Template
+                  </Button>
+                </div>
               </>
             )}
 
@@ -1092,7 +1130,7 @@ export default function StudentManagement({ onBack }: StudentManagementProps) {
           <input
             ref={fileInputRef}
             type="file"
-            accept=".csv"
+            accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
             onChange={handleFileUpload}
             className="hidden"
           />
@@ -1106,6 +1144,7 @@ export default function StudentManagement({ onBack }: StudentManagementProps) {
         mode="add"
         onSaved={() => { void loadStudents(); }}
       />
+      <StudentLeaving studentId={leaving?.id || null} name={leaving?.name || ''} onClose={() => setLeaving(null)} onChanged={() => void loadStudents()} />
     </div>
   );
 }
