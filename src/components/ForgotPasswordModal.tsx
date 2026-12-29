@@ -4,6 +4,8 @@ import { X, Mail, Send, User } from "lucide-react";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import { Label } from "./ui/label";
+import { errorMessage } from "../lib/api/client";
+import { confirmPasswordReset, requestPasswordReset } from "../lib/api/auth";
 
 interface ForgotPasswordModalProps {
   isOpen: boolean;
@@ -83,26 +85,41 @@ export default function ForgotPasswordModal({ isOpen, onClose }: ForgotPasswordM
   const [isLoading, setIsLoading] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
 
+  const [challengeId, setChallengeId] = useState("");
+  const [code, setCode] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [error, setError] = useState("");
+
+  // Step 1 asks the backend to send a code; step 2 sets the new password with that code.
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsLoading(true);
-    
-    // Simulate sending reset email
-    setTimeout(() => {
+    setError("");
+    try {
+      if (!challengeId) {
+        const c = await requestPasswordReset(identifier);
+        setChallengeId(c.challenge_id);
+      } else {
+        await confirmPasswordReset(challengeId, code, newPassword);
+        setIsSuccess(true);
+        // Auto close after success
+        setTimeout(() => {
+          handleClose();
+        }, 3000);
+      }
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
       setIsLoading(false);
-      setIsSuccess(true);
-      
-      // Auto close after success
-      setTimeout(() => {
-        setIsSuccess(false);
-        setIdentifier("");
-        onClose();
-      }, 3000);
-    }, 2000);
+    }
   };
 
   const handleClose = () => {
     setIdentifier("");
+    setChallengeId("");
+    setCode("");
+    setNewPassword("");
+    setError("");
     setIsSuccess(false);
     setIsLoading(false);
     onClose();
@@ -165,7 +182,7 @@ export default function ForgotPasswordModal({ isOpen, onClose }: ForgotPasswordM
                     animate={{ opacity: 1 }}
                     transition={{ delay: 0.3 }}
                   >
-                    Enter your username or email and we'll send you reset instructions.
+                    {challengeId ? "Enter the code we sent you and choose a new password." : "Enter your email or phone and we'll send you a code to reset your password."}
                   </motion.p>
 
                   <motion.form
@@ -175,20 +192,26 @@ export default function ForgotPasswordModal({ isOpen, onClose }: ForgotPasswordM
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ delay: 0.4 }}
                   >
+                    {error && (
+                      <p className="text-sm text-white bg-red-500/40 rounded-xl px-3 py-2" style={{ fontFamily: 'Poppins, sans-serif' }}>
+                        {error}
+                      </p>
+                    )}
+                    {!challengeId ? (
                     <div className="space-y-2">
                       <Label 
                         htmlFor="reset-identifier" 
                         className="text-white"
                         style={{ fontFamily: 'Poppins, sans-serif', fontWeight: 500 }}
                       >
-                        Username or Email
+                        Email or phone
                       </Label>
                       <div className="relative">
                         <User className="absolute left-3 top-3 h-5 w-5 text-white/60" />
                         <Input
                           id="reset-identifier"
                           type="text"
-                          placeholder="Enter username or email"
+                          placeholder="Enter your email or phone number"
                           value={identifier}
                           onChange={(e) => setIdentifier(e.target.value)}
                           className="pl-10 h-12 rounded-xl bg-white/20 border-white/30 text-white placeholder:text-white/60 focus:border-white/60 focus:ring-white/20"
@@ -197,6 +220,57 @@ export default function ForgotPasswordModal({ isOpen, onClose }: ForgotPasswordM
                         />
                       </div>
                     </div>
+                    ) : (
+                    <>
+                    <div className="space-y-2">
+                      <Label 
+                        htmlFor="reset-code" 
+                        className="text-white"
+                        style={{ fontFamily: 'Poppins, sans-serif', fontWeight: 500 }}
+                      >
+                        Code
+                      </Label>
+                      <div className="relative">
+                        <Mail className="absolute left-3 top-3 h-5 w-5 text-white/60" />
+                        <Input
+                          id="reset-code"
+                          type="text"
+                          inputMode="numeric"
+                          autoComplete="one-time-code"
+                          placeholder="Enter the 6-digit code"
+                          value={code}
+                          onChange={(e) => setCode(e.target.value)}
+                          className="pl-10 h-12 rounded-xl bg-white/20 border-white/30 text-white placeholder:text-white/60 focus:border-white/60 focus:ring-white/20"
+                          style={{ fontFamily: 'Poppins, sans-serif' }}
+                          required
+                        />
+                      </div>
+                    </div>
+                    <div className="space-y-2">
+                      <Label 
+                        htmlFor="reset-new-password" 
+                        className="text-white"
+                        style={{ fontFamily: 'Poppins, sans-serif', fontWeight: 500 }}
+                      >
+                        New password
+                      </Label>
+                      <div className="relative">
+                        <User className="absolute left-3 top-3 h-5 w-5 text-white/60" />
+                        <Input
+                          id="reset-new-password"
+                          type="password"
+                          autoComplete="new-password"
+                          placeholder="Enter a new password"
+                          value={newPassword}
+                          onChange={(e) => setNewPassword(e.target.value)}
+                          className="pl-10 h-12 rounded-xl bg-white/20 border-white/30 text-white placeholder:text-white/60 focus:border-white/60 focus:ring-white/20"
+                          style={{ fontFamily: 'Poppins, sans-serif' }}
+                          required
+                        />
+                      </div>
+                    </div>
+                    </>
+                    )}
 
                     <Button
                       type="submit"
@@ -213,7 +287,7 @@ export default function ForgotPasswordModal({ isOpen, onClose }: ForgotPasswordM
                       ) : (
                         <>
                           <Send className="w-4 h-4 mr-2" />
-                          Send Reset Link
+                          {challengeId ? "Set New Password" : "Send Reset Code"}
                         </>
                       )}
                     </Button>
@@ -246,13 +320,13 @@ export default function ForgotPasswordModal({ isOpen, onClose }: ForgotPasswordM
                     className="text-white mb-2"
                     style={{ fontFamily: 'Poppins, sans-serif', fontWeight: 600 }}
                   >
-                    Reset Link Sent!
+                    Password Changed!
                   </h2>
                   <p 
                     className="text-white/80 text-sm"
                     style={{ fontFamily: 'Poppins, sans-serif', fontWeight: 400 }}
                   >
-                    Check your inbox for reset instructions.
+                    Sign in with your new password.
                   </p>
                 </motion.div>
               )}

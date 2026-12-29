@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { errorMessage } from "../lib/api/client";
+import { changePassword } from "../lib/api/auth";
 import type React from "react";
 import { motion } from "motion/react";
 import { Eye, EyeOff, Lock, CheckCircle, Save } from "lucide-react";
@@ -15,7 +17,6 @@ interface PasswordResetProps {
 }
 
 export default function PasswordReset({ currentUser, onPasswordReset }: PasswordResetProps) {
-  const baseUrl = (import.meta as any).env.VITE_API_BASE_URL;
   const [formData, setFormData] = useState({
     currentPassword: "",
     newPassword: "",
@@ -34,26 +35,15 @@ export default function PasswordReset({ currentUser, onPasswordReset }: Password
     // ...existing password strength code...
     setIsLoading(true);
     try {
-      const token = localStorage.getItem("authToken");
-  const response = await fetch(`${baseUrl}/auth/change_password`, {
-        method: "POST",
-        headers: {
-          "accept": "application/json",
-          "Content-Type": "application/json",
-          ...(token ? { "Authorization": `Bearer ${token}` } : {})
-        },
-        body: JSON.stringify({
-          old_password: formData.currentPassword,
-          new_password: formData.newPassword
-        })
-      });
-      const resp_json = await response.json();
-      setIsLoading(false);
-      if (!response.ok) {
-        toast.error(resp_json.detail || resp_json.message || "Password change failed");
+      try {
+        await changePassword(formData.currentPassword, formData.newPassword);
+      } catch (err) {
+        setIsLoading(false);
+        toast.error(errorMessage(err, "Password change failed"));
         return;
       }
-      toast.success(resp_json.message || "Password updated successfully!");
+      setIsLoading(false);
+      toast.success("Password updated successfully!");
       // Ensure local cached login response no longer shows first-time login
       try {
         const loginResponseRaw = localStorage.getItem("loginResponse");

@@ -1,8 +1,9 @@
+import { getAccessToken } from "../lib/api/client";
 import { useState, useEffect } from "react";
 // ...existing code...
 const BASE_URL = import.meta.env.VITE_API_BASE_URL || process.env.REACT_APP_API_BASE_URL || "";
 function getAuthToken() {
-  return localStorage.getItem("authToken") || "";
+  return getAccessToken() || "";
 }
 import { motion, AnimatePresence } from "motion/react";
 import { 

@@ -9,3 +9,7 @@
 
   Run `npm run dev` to start the development server.
   
+## Backend
+
+This frontend talks to the EduCore backend's `/api/v1`. See [docs/api-map.md](docs/api-map.md)
+for how sign-in works now and which screens still use the old endpoints.

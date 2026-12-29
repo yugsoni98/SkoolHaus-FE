@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from "react";
+import { getAccessToken } from "../lib/api/client";
 import { motion, AnimatePresence } from "motion/react";
 import { 
   Bell, 
@@ -83,7 +84,7 @@ export default function ModernHeader({
   const [selectedYearId, setSelectedYearId] = useState<number | null>(null);
   const fetchedOnceRef = useRef(false);
   const BASE_URL = (import.meta as any).env.VITE_API_BASE_URL || "";
-  const getAuthToken = () => localStorage.getItem("authToken") || "";
+  const getAuthToken = () => getAccessToken() || "";
 
   const unreadCount = notifications.filter(n => !n.read).length;
 

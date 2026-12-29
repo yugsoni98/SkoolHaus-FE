@@ -57,5 +57,14 @@
     server: {
       port: 3000,
       open: true,
+      // With VITE_API_BASE_URL empty, calls go to /api/v1 on this dev server and are passed
+      // to the backend, so the sign-in cookie stays on one origin. Set VITE_PROXY_TARGET to
+      // point at another backend.
+      proxy: {
+        '/api': {
+          target: process.env.VITE_PROXY_TARGET || 'http://localhost:8000',
+          changeOrigin: false,
+        },
+      },
     },
   });

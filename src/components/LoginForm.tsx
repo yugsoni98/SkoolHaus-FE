@@ -10,6 +10,9 @@ import { Alert, AlertDescription } from "./ui/alert";
 import ForgotPasswordModal from "./ForgotPasswordModal";
 import logoImage from 'figma:asset/8846fe07339637756c6807ce3f8a4a3c9f7dbf3e.png';
 import { User as UserType } from "../App";
+import { errorMessage } from "../lib/api/client";
+import { OrgOption, SignInResult, chooseOrganisation, signInWithPassword, verifyTwoStepCode } from "../lib/api/auth";
+import { loadSession, toLegacyUser } from "../lib/api/session";
 
 interface LoginFormProps {
   onLogin?: (loginResult: any) => void;
@@ -24,41 +27,56 @@ export default function LoginForm({ onLogin, dummyUsers = [] }: LoginFormProps) 
   const [error, setError] = useState("");
   const [showForgotModal, setShowForgotModal] = useState(false);
   const [rememberMe, setRememberMe] = useState(false);
-  const baseUrl = (import.meta as any).env.VITE_API_BASE_URL;
+  const [step, setStep] = useState<"password" | "code" | "org">("password");
+  const [ticket, setTicket] = useState("");
+  const [code, setCode] = useState("");
+  const [orgOptions, setOrgOptions] = useState<OrgOption[]>([]);
+
+  // Sign-in can ask for a two-step code, or for one of several organisations, before it ends.
+  const finish = async (result: SignInResult) => {
+    if (result.status === "mfa_required" && result.ticket) {
+      setTicket(result.ticket);
+      setCode("");
+      setStep("code");
+      return;
+    }
+    if (result.status === "choose_organisation" && result.ticket) {
+      setTicket(result.ticket);
+      setOrgOptions(result.options || []);
+      setStep("org");
+      return;
+    }
+    const user = toLegacyUser(await loadSession());
+    if (onLogin) {
+      onLogin(user);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
     setError("");
     try {
-      const response = await fetch(`${baseUrl}/auth/login`, {
-        method: "POST",
-        headers: {
-          "accept": "application/json",
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ username, password }),
-      });
-      const resp_json = await response.json();
-      if (!response.ok) {
-        const msg = resp_json.detail || resp_json.message || "Invalid credentials";
-        setError(msg);
-        setLoading(false);
-        return;
-      }
-      // Store full login response for future use
-      localStorage.setItem("loginResponse", JSON.stringify(resp_json));
-      if (resp_json.token) {
-        localStorage.setItem("authToken", resp_json.token);
-      }
-      setLoading(false);
-      // Pass login result to App
-      if (onLogin) {
-        onLogin(resp_json);
+      if (step === "code") {
+        await finish(await verifyTwoStepCode(ticket, code));
+      } else {
+        await finish(await signInWithPassword(username, password));
       }
     } catch (err) {
-      console.error(err);
-      setError("An error occurred. Please try again.");
+      setError(errorMessage(err, "An error occurred. Please try again."));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleChooseOrg = async (accountId: string) => {
+    setLoading(true);
+    setError("");
+    try {
+      await finish(await chooseOrganisation(ticket, accountId));
+    } catch (err) {
+      setError(errorMessage(err, "An error occurred. Please try again."));
+    } finally {
       setLoading(false);
     }
   };
@@ -140,6 +158,7 @@ export default function LoginForm({ onLogin, dummyUsers = [] }: LoginFormProps) 
                 )}
 
                 <form onSubmit={handleSubmit} className="space-y-6">
+                  {step === "password" && (<>
                   {/* Username Field */}
                   <motion.div
                     initial={{ opacity: 0, x: -20 }}
@@ -151,14 +170,15 @@ export default function LoginForm({ onLogin, dummyUsers = [] }: LoginFormProps) 
                       htmlFor="username" 
                       className="text-gray-700 font-medium"
                     >
-                      Username
+                      Email or phone
                     </Label>
                     <div className="relative">
                       <User className="absolute left-3 top-3 h-5 w-5 text-gray-400" />
                       <Input
                         id="username"
                         type="text"
-                        placeholder="Enter your username"
+                        autoComplete="username"
+                        placeholder="Enter your email or phone number"
                         value={username}
                         onChange={(e) => setUsername(e.target.value)}
                         className="pl-10 h-12 rounded-xl border-2 border-gray-200 focus:border-classhive-blue focus:ring-classhive-blue/20 focus:shadow-lg transition-all duration-300 bg-white/80"
@@ -238,7 +258,65 @@ export default function LoginForm({ onLogin, dummyUsers = [] }: LoginFormProps) 
                     </motion.button>
                   </motion.div>
 
+                  </>)}
+
+                  {step === "code" && (
+                  <motion.div
+                    initial={{ opacity: 0, x: -20 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    transition={{ duration: 0.5 }}
+                    className="space-y-2"
+                  >
+                    <Label 
+                      htmlFor="code" 
+                      className="text-gray-700 font-medium"
+                    >
+                      Code from your authenticator app
+                    </Label>
+                    <div className="relative">
+                      <Lock className="absolute left-3 top-3 h-5 w-5 text-gray-400" />
+                      <Input
+                        id="code"
+                        type="text"
+                        inputMode="numeric"
+                        autoComplete="one-time-code"
+                        placeholder="Enter the 6-digit code"
+                        value={code}
+                        onChange={(e) => setCode(e.target.value)}
+                        className="pl-10 h-12 rounded-xl border-2 border-gray-200 focus:border-classhive-blue focus:ring-classhive-blue/20 focus:shadow-lg transition-all duration-300 bg-white/80"
+                        required
+                        autoFocus
+                      />
+                    </div>
+                  </motion.div>
+                  )}
+
+                  {step === "org" && (
+                  <motion.div
+                    initial={{ opacity: 0, x: -20 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    transition={{ duration: 0.5 }}
+                    className="space-y-2"
+                  >
+                    <Label className="text-gray-700 font-medium">
+                      Choose where to sign in
+                    </Label>
+                    {orgOptions.map((o) => (
+                      <button
+                        key={o.account_id}
+                        type="button"
+                        disabled={loading}
+                        onClick={() => handleChooseOrg(o.account_id)}
+                        className="w-full h-12 px-4 text-left rounded-xl border-2 border-gray-200 hover:border-classhive-blue transition-all duration-300 bg-white/80 text-gray-900 font-medium"
+                      >
+                        {o.org_name?.en || Object.values(o.org_name || {})[0] || "Organisation"}
+                      </button>
+                    ))}
+                  </motion.div>
+                  )}
+
                   {/* Login Button - Updated with modern styling */}
+                  {step !== "org" && (
                   <motion.div
                     initial={{ opacity: 0, y: 20 }}
                     animate={{ opacity: 1, y: 0 }}
@@ -271,7 +349,7 @@ export default function LoginForm({ onLogin, dummyUsers = [] }: LoginFormProps) 
                               className="w-5 h-5 border-2 border-white border-t-transparent rounded-full"
                             />
                           ) : (
-                            "Sign In"
+                            step === "code" ? "Verify" : "Sign In"
                           )}
                         </div>
                         
@@ -285,6 +363,7 @@ export default function LoginForm({ onLogin, dummyUsers = [] }: LoginFormProps) 
                       </Button>
                     </motion.div>
                   </motion.div>
+                  )}
                 </form>
 
                 {/* Additional Options */}
