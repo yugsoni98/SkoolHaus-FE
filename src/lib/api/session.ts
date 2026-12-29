@@ -7,6 +7,7 @@
  * add, edit and delete buttons keep working unchanged until each screen moves over.
  */
 import { ApiError, api, getSchoolId, listAll, setSchoolId } from "./client";
+import { myHome, type MyHome } from "./portal";
 
 export interface Me {
   account_id: string;
@@ -57,6 +58,8 @@ export interface Session {
   years: AcademicYear[];
   activeYear: AcademicYear | null;
   modulesOn: string[];
+  /** Their own children (a parent or a student) and their own teaching, from /me/home. */
+  home: MyHome | null;
 }
 
 /** The User shape App.tsx and the existing screens expect. */
@@ -179,7 +182,8 @@ export async function loadSession(): Promise<Session> {
     if (inbox) modulesOn = ["comms"];
   }
   const activeYear = years.find((y) => y.status === "active") || null;
-  return { me, permissions, schools, school, years, activeYear, modulesOn };
+  const home = await safe(() => myHome(), null as MyHome | null);
+  return { me, permissions, schools, school, years, activeYear, modulesOn, home };
 }
 
 export function toLegacyUser(s: Session): LegacyUser {
@@ -191,15 +195,32 @@ export function toLegacyUser(s: Session): LegacyUser {
     username: name,
     name,
     role,
-    // Parents and students get their own screens in F7; until then, the dashboard and notices
-    permissions: s.me.kind === "staff"
-      ? legacyPermissions(s.permissions, s.modulesOn)
-      : legacyPermissions({ codes: {}, roles: [] } as unknown as MyPermissions, s.modulesOn),
+    permissions: portalPermissions(s),
     acadmic_year_flag: needsYear ? 0 : 1,
     hasAcademicYear: !!s.activeYear,
     isFirstTimeLogin: false,
     session: s,
   };
+}
+
+/**
+ * The modules a person sees. Staff get what their roles allow; a parent or student gets
+ * their own school (fees, attendance, timetable, results). Staff who are also parents get
+ * "My Children", and anyone who teaches gets "My Day".
+ */
+export function portalPermissions(s: Session): LegacyModule[] {
+  const staff = s.me.kind === "staff";
+  const out = legacyPermissions(staff ? s.permissions : ({ codes: {}, roles: [] } as MyPermissions), s.modulesOn);
+  const view = (name: string): LegacyModule => ({ module_id: name, module_name: name, sub_modules: [{ id: 0, name: "View" }] });
+  const hasChildren = !!s.home?.family?.children?.length;
+  if (s.home?.teaching) out.splice(1, 0, view("my_day"));
+  if (!staff) {
+    if (!out.some((m) => m.module_name === "inbox")) out.push({ module_id: "inbox", module_name: "inbox", sub_modules: [{ id: 0, name: "View Notice" }] });
+    out.splice(1, 0, view("my_fees"), view("my_attendance"), view("my_timetable"), view("my_results"));
+  } else if (hasChildren) {
+    out.push(view("my_children"));
+  }
+  return out;
 }
 
 /** Switch the school every later call works in. */

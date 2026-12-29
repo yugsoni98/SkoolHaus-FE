@@ -25,6 +25,8 @@ import { daily, isoDay } from "../lib/api/attendance";
 import { activeYear } from "../lib/api/academic";
 import { monthlyTrend, report, lakhs } from "../lib/api/fees";
 import LoadingScreen from "./LoadingScreen";
+import FamilyPortal, { type FamilyTab } from "./FamilyPortal";
+import TeacherDay from "./TeacherDay";
 import { User } from "../App";
 import { 
   Users, 
@@ -358,6 +360,9 @@ export default function UnifiedDashboard({ currentUser, onLogout, permissions, d
   const [feeTrend, setFeeTrend] = useState(feeCollectionData);
   const [feeMetric, setFeeMetric] = useState<{ value: string; change: string } | null>(null);
   const canSeeFees = sidebarPermissions.includes("reports");
+  // Parents and students see their own school instead of the staff dashboard
+  const isStaff = (currentUser.session?.me.kind ?? "staff") === "staff";
+  const viewer: "parent" | "student" = currentUser.session?.me.kind === "student" ? "student" : "parent";
 
   useEffect(() => {
     if (!canSeeFees) return;
@@ -1130,8 +1135,16 @@ export default function UnifiedDashboard({ currentUser, onLogout, permissions, d
               : 'ml-0 lg:ml-64'
           } mt-16`}
         >
-          {activeModule === "dashboard" ? (
+          {activeModule === "dashboard" && !isStaff ? (
+            <FamilyPortal initialTab="overview" viewer={viewer} onOpenNotices={() => handleModuleChange("inbox")} />
+          ) : activeModule === "dashboard" ? (
             renderDashboardContent()
+          ) : activeModule === "my_day" ? (
+            <TeacherDay onNavigate={handleModuleChange} canTakeRegister={sidebarPermissions.includes("attendance")} canEnterMarks={sidebarPermissions.includes("exams")} />
+          ) : activeModule === "my_children" ? (
+            <FamilyPortal initialTab="overview" viewer="parent" onOpenNotices={() => handleModuleChange("inbox")} />
+          ) : activeModule.startsWith("my_") && !isStaff ? (
+            <FamilyPortal initialTab={activeModule.slice(3) as FamilyTab} viewer={viewer} onOpenNotices={() => handleModuleChange("inbox")} />
           ) : activeModule === "Institute Management" ? (
             <InstituteCards sub_modules={getModulePermissions("Institute Management")} />
           ) : activeModule === "Role Management" ? (

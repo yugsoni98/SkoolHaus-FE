@@ -23,7 +23,11 @@ import {
   ClipboardCheck,
   MessageSquare,
   Bell,
-  Grid3x3
+  Grid3x3,
+  Sun,
+  Home,
+  Wallet,
+  Award
 } from "lucide-react";
 import { Button } from "./ui/button";
 
@@ -75,6 +79,12 @@ export default function ModernSidebar({
   // Static navigation items for all modules
   const allNavigationItems = [
     { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
+    { id: "my_day", label: "My Day", icon: Sun },
+    { id: "my_fees", label: "Fees", icon: Wallet },
+    { id: "my_attendance", label: "Attendance", icon: Calendar },
+    { id: "my_timetable", label: "Timetable", icon: Clock },
+    { id: "my_results", label: "Results", icon: Award },
+    { id: "my_children", label: "My Children", icon: Home },
     { id: "Institute Management", label: "Institute", icon: Building2 },
     { id: "Role Management", label: "Role Management", icon: Shield },
     { id: "Academic Year", label: "Academic Year", icon: CalendarDays },

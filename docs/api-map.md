@@ -73,3 +73,15 @@ reads the codes itself.
 2. Add `http://localhost:3000` to the backend's `CORS_ORIGINS`. The dev server runs on port 3000,
    and the backend checks the page's origin on refresh and logout.
 3. Copy `.env.example` to `.env`, then `npm install` and `npm run dev`.
+
+## F7: parent, student and teacher screens
+
+| Screen | Calls |
+|---|---|
+| Family home (parents and students, child switcher) | GET /me/home, /me/fees, /me/attendance, /me/timetable, /me/results (no school header) |
+| Fees tab | GET /me/fees; POST /me/fees/orders (online payment, answers fees.online_off until a gateway is set up); GET /me/fees/payments/{id}/receipt.pdf (B12) |
+| Attendance tab | GET /me/attendance; POST /me/attendance/leave; DELETE /me/attendance/leave/{id} |
+| Timetable tab | GET /me/timetable (children[]) |
+| Results tab | GET /me/results; GET /me/results/{plan}/students/{student}/report-card.pdf |
+| My Day (anyone who teaches) | GET /me/home (teaching), /me/timetable (teaching); POST and GET /me/attendance/staff-leave (GET is B12) |
+| Staff who are parents | "My Children" opens the family home |
