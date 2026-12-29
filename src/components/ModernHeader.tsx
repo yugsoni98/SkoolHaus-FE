@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { errorMessage, getAccessToken } from "../lib/api/client";
 import { activateYear, listYears } from "../lib/api/academic";
+import { myNotices, markNoticeRead, inLanguage, timeAgo } from "../lib/api/comms";
 import { motion, AnimatePresence } from "motion/react";
 import { 
   Bell, 
@@ -38,32 +39,7 @@ interface Notification {
   type: 'info' | 'success' | 'warning';
 }
 
-const mockNotifications: Notification[] = [
-  {
-    id: "1",
-    title: "New Student Enrollment",
-    message: "Sarah Wilson has been enrolled in Grade 10-A",
-    time: "5 min ago",
-    read: false,
-    type: "success"
-  },
-  {
-    id: "2", 
-    title: "Exam Schedule Updated",
-    message: "Mathematics exam moved to December 20th",
-    time: "1 hour ago",
-    read: false,
-    type: "info"
-  },
-  {
-    id: "3",
-    title: "Low Attendance Alert",
-    message: "Class 8-B attendance below 85% today",
-    time: "2 hours ago",
-    read: true,
-    type: "warning"
-  }
-];
+
 
 type AcademicYear = { id: string; label: string; status?: string };
 
@@ -78,7 +54,7 @@ export default function ModernHeader({
   const [showNotifications, setShowNotifications] = useState(false);
   const [showProfile, setShowProfile] = useState(false);
   const [showAcademicYear, setShowAcademicYear] = useState(false);
-  const [notifications, setNotifications] = useState(mockNotifications);
+  const [notifications, setNotifications] = useState<Notification[]>([]);
   const [academicYears, setAcademicYears] = useState<AcademicYear[]>([]);
   const [loadingYears, setLoadingYears] = useState(false);
   const [selectedYearId, setSelectedYearId] = useState<string | null>(null);
@@ -87,13 +63,45 @@ export default function ModernHeader({
 
   const unreadCount = notifications.filter(n => !n.read).length;
 
+  // The person's own notices from the school, refreshed every few minutes
+  const loadNotifications = useCallback(async () => {
+    try {
+      const r = await myNotices();
+      setNotifications(
+        r.items.slice(0, 15).map((n) => ({
+          id: n.id,
+          title: inLanguage(n.title),
+          message: inLanguage(n.body).slice(0, 140),
+          time: timeAgo(n.published_at),
+          read: !!n.read_at,
+          type: n.needs_ack && !n.acked_at ? "warning" : "info",
+        }))
+      );
+    } catch {
+      // The bell stays empty if notices can't be read
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadNotifications();
+    const t = setInterval(() => void loadNotifications(), 180_000);
+    const again = () => void loadNotifications();
+    window.addEventListener("classhive:notices-changed", again);
+    return () => {
+      clearInterval(t);
+      window.removeEventListener("classhive:notices-changed", again);
+    };
+  }, [loadNotifications]);
+
   const markAsRead = (id: string) => {
     setNotifications(prev => 
       prev.map(n => n.id === id ? { ...n, read: true } : n)
     );
+    void markNoticeRead(id).catch(() => undefined);
   };
 
   const markAllAsRead = () => {
+    notifications.filter((n) => !n.read).forEach((n) => void markNoticeRead(n.id).catch(() => undefined));
     setNotifications(prev => prev.map(n => ({ ...n, read: true })));
   };
 
@@ -398,6 +406,9 @@ export default function ModernHeader({
 
                     {/* Notifications List */}
                     <div className="max-h-80 overflow-y-auto">
+                      {notifications.length === 0 && (
+                        <p className="p-6 text-center text-sm text-gray-500">No notices yet</p>
+                      )}
                       {notifications.map((notification) => (
                         <motion.div
                           key={notification.id}

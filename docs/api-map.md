@@ -36,6 +36,8 @@ same look. Rows marked F1 are done.
 | (sample figures) | UnifiedDashboard fee card and chart, StudentManagement fee figures | `/fees/reports/collection`, `/fees/invoices` | F2. Real figures when the fees module is on; the sample figures stay otherwise. |
 | (none: the Attendance item was a placeholder) | AttendanceManagement (sidebar "Attendance") | `/attendance/sections/{id}/sheet` (GET, PUT with `version`), `/attendance/leave` (+ `/decide`), `/attendance/reports/shortage`, `/attendance/staff/day`, `/attendance/staff/leave` (+ `/decide`) | Added in F3. Register, Leave Requests, Below 75% and Staff tabs. A register changed by someone else is reloaded, not overwritten. |
 | (sample figures) | UnifiedDashboard attendance card, today's chart and weekly chart; StudentManagement attendance figure | `/attendance/reports/daily` (new in backend B10), `/attendance/students/{id}/summary` | F3. Real figures when the attendance module is on. |
+| (none: new) | MessagesManagement (sidebar "Messages") | `/comms/notices` (+ `/publish`, `/receipts`), `/comms/templates` (GET, PUT, `/preview`), `/comms/messages`, `/comms/usage` | Added in F4. Notices to the whole school, chosen classes or sections, or staff, with read and acknowledged counts; alert templates; the delivery log. No SMS or WhatsApp account is connected, so those messages show as not sent. |
+| (sample notifications) | ModernHeader bell, NoticeInbox (sidebar "Notices") | `/me/notices`, `/me/notices/{id}/read`, `/me/notices/{id}/acknowledge` | F4. Everyone's own notices. Parents and students sign in without a school header and see only the dashboard and Notices until F7. |
 
 ## How a call is made now
 

@@ -15,6 +15,8 @@ import AdmissionsManagement from "./AdmissionsManagement";
 import FeeManagement from "./FeeManagement";
 import FeeReports from "./FeeReports";
 import AttendanceManagement from "./AttendanceManagement";
+import MessagesManagement from "./MessagesManagement";
+import NoticeInbox from "./NoticeInbox";
 import { daily, isoDay } from "../lib/api/attendance";
 import { activeYear } from "../lib/api/academic";
 import { monthlyTrend, report, lakhs } from "../lib/api/fees";
@@ -454,6 +456,8 @@ export default function UnifiedDashboard({ currentUser, onLogout, permissions, d
         'students': 'students',
         'guardians': 'guardians',
         'admissions': 'admissions',
+        'messages': 'messages',
+        'inbox': 'inbox',
         'teachers': 'teachers',
         'classes': 'School Course',
         'school-course': 'School Course',
@@ -1076,6 +1080,10 @@ export default function UnifiedDashboard({ currentUser, onLogout, permissions, d
             <FeeReports />
           ) : activeModule === "attendance" ? (
             <AttendanceManagement sub_modules={getModulePermissions("attendance")} />
+          ) : activeModule === "messages" ? (
+            <MessagesManagement sub_modules={getModulePermissions("messages")} />
+          ) : activeModule === "inbox" ? (
+            <NoticeInbox />
           ) : (
             // Placeholder for other modules
             <div className="p-6 lg:p-8">
