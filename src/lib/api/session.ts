@@ -95,6 +95,8 @@ const MODULES: Array<{
   { name: "Subject", read: "academic.subject.read", manage: "academic.subject.manage", noun: "Subject" },
   { name: "students", read: "people.student.read", manage: "people.student.manage", noun: "Student" },
   { name: "teachers", read: "people.staff.read", manage: "people.staff.manage", noun: "Staff" },
+  { name: "guardians", read: "people.guardian.read", manage: "people.guardian.manage", noun: "Guardian" },
+  { name: "admissions", read: "admissions.application.read", manage: "admissions.application.manage", noun: "Application" },
   { name: "exams", read: "exams.read", manage: "exams.plan.manage", needs: "exams", noun: "Exam" },
   { name: "finance", read: "fees.invoice.read", manage: "fees.structure.manage", needs: "fees", noun: "Fee" },
   { name: "reports", read: "fees.report.read", manage: null, needs: "fees", noun: "Report" },

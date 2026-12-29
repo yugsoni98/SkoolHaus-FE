@@ -19,6 +19,8 @@ import {
   Shield,
   CalendarDays,
   BookOpenCheck,
+  Contact,
+  ClipboardCheck,
   Grid3x3
 } from "lucide-react";
 import { Button } from "./ui/button";
@@ -75,6 +77,8 @@ export default function ModernSidebar({
     { id: "Role Management", label: "Role Management", icon: Shield },
     { id: "Academic Year", label: "Academic Year", icon: CalendarDays },
     { id: "students", label: "Students", icon: Users },
+    { id: "guardians", label: "Parents", icon: Contact },
+    { id: "admissions", label: "Admissions", icon: ClipboardCheck },
     { id: "teachers", label: "HR", icon: UserCheck },
     { id: "School Course", label: "Classes", icon: BookOpenCheck },
     { id: "Section", label: "Sections", icon: Grid3x3 },

@@ -385,7 +385,7 @@ export default function StudentManagement({ onBack }: StudentManagementProps) {
             <div className="flex items-center justify-between">
               <div>
                 <p className="text-sm font-medium text-gray-600">Pending Fees</p>
-                <p className="text-2xl font-semibold text-gray-900 mt-2">${pendingFees.toLocaleString()}</p>
+                <p className="text-2xl font-semibold text-gray-900 mt-2">₹{pendingFees.toLocaleString("en-IN")}</p>
               </div>
               <div className="w-12 h-12 bg-amber-50 rounded-xl flex items-center justify-center">
                 <DollarSign className="w-6 h-6 text-amber-600" />

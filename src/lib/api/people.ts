@@ -161,3 +161,65 @@ export function importStudents(yearId: string, csv: string, checkOnly: boolean):
 export const IMPORT_SAMPLE =
   "first_name,last_name,birth_date,gender,class,section,admission_number,roll_number,social_category,father_name,father_phone,mother_name,mother_phone\n" +
   "Aarav,Sharma,10/05/2014,male,6,A,,1,General,Rakesh Sharma,9829041111,Sunita Sharma,9829042222\n";
+
+export interface StaffMember {
+  id: string;
+  account_id: string;
+  name: string | null;
+  employee_code: string | null;
+  designation: string;
+  department: string | null;
+  main_school_id: string;
+  joined_on: string;
+  employment_type: string;
+  qualifications: unknown[];
+  can_teach: unknown[];
+  status: string;
+  left_on: string | null;
+}
+
+/**
+ * A new staff member: an account (which sends them a sign-in invite to the phone or
+ * email given) and then their staff record in the current school.
+ */
+export async function addStaffMember(body: {
+  first_name: string;
+  last_name?: string | null;
+  phone?: string | null;
+  email?: string | null;
+  role_id?: string | null;
+  designation: string;
+  department?: string | null;
+  joined_on: string;
+  employment_type?: "permanent" | "probation" | "contract" | "part_time" | "visiting";
+  employee_code?: string | null;
+}): Promise<StaffMember> {
+  const schoolId = school();
+  const invited = await api.post<{ account: { id: string } }>("/identity/accounts", {
+    first_name: body.first_name,
+    last_name: body.last_name || null,
+    kind: "staff",
+    phone: body.phone || null,
+    email: body.email || null,
+    role_id: body.role_id || null,
+    scope_type: "schools",
+    school_ids: [schoolId],
+  });
+  return api.post<StaffMember>("/people/staff", {
+    account_id: invited.account.id,
+    main_school_id: schoolId,
+    designation: body.designation,
+    department: body.department || null,
+    joined_on: body.joined_on,
+    employment_type: body.employment_type || "permanent",
+    employee_code: body.employee_code || null,
+  });
+}
+
+export function updateStaff(id: string, body: { designation?: string; department?: string | null; employment_type?: string }): Promise<StaffMember> {
+  return api.patch<StaffMember>(`/people/staff/${id}`, body);
+}
+
+export function findGuardiansByPhone(phone: string): Promise<Guardian[]> {
+  return api.get<{ items: Guardian[] } | Guardian[]>("/people/guardians", { phone }).then((r) => (Array.isArray(r) ? r : r.items || []));
+}

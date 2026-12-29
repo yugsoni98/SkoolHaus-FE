@@ -9,6 +9,9 @@ import ClassManagement from "./ClassManagement";
 import SectionManagement from "./SectionManagement";
 import SubjectManagement from "./SubjectManagement";
 import StudentManagement from "./StudentManagement";
+import StaffManagement from "./StaffManagement";
+import GuardianManagement from "./GuardianManagement";
+import AdmissionsManagement from "./AdmissionsManagement";
 import LoadingScreen from "./LoadingScreen";
 import { User } from "../App";
 import { 
@@ -360,6 +363,8 @@ export default function UnifiedDashboard({ currentUser, onLogout, permissions, d
         'role-management': 'Role Management',
         'academic-year': 'Academic Year',
         'students': 'students',
+        'guardians': 'guardians',
+        'admissions': 'admissions',
         'teachers': 'teachers',
         'classes': 'School Course',
         'school-course': 'School Course',
@@ -970,6 +975,12 @@ export default function UnifiedDashboard({ currentUser, onLogout, permissions, d
             <SubjectManagement sub_modules={getModulePermissions("Subject")} />
           ) : activeModule === "students" ? (
             <StudentManagement />
+          ) : activeModule === "teachers" ? (
+            <StaffManagement sub_modules={getModulePermissions("teachers")} />
+          ) : activeModule === "guardians" ? (
+            <GuardianManagement sub_modules={getModulePermissions("guardians")} />
+          ) : activeModule === "admissions" ? (
+            <AdmissionsManagement sub_modules={getModulePermissions("admissions")} />
           ) : (
             // Placeholder for other modules
             <div className="p-6 lg:p-8">
