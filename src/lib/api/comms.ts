@@ -53,6 +53,11 @@ export interface Message {
   channel: string;
   language: string;
   body: string;
+  provider?: string | null;
+  /** True when test mode logged it and nothing was sent. */
+  test?: boolean;
+  /** How many SMS the text takes. */
+  parts?: number | null;
   status: "queued" | "sent" | "delivered" | "read" | "failed" | "skipped" | string;
   reason: string | null;
   cost: number;
@@ -120,6 +125,22 @@ export function previewTemplate(channel: Channel, body: string, values: Record<s
 
 export async function listMessages(q: { status?: string; student_id?: string; limit?: number } = {}): Promise<Message[]> {
   return items(await api.get("/comms/messages", { school_id: school(), limit: 200, ...q }));
+}
+
+export interface Provider { school_id: string; channel: Channel; provider: string; config: Record<string, string>; active: boolean; secret: string | null; webhook_path: string | null }
+
+export async function listProviders(): Promise<{ items: Provider[]; test_mode_allowed: boolean }> {
+  const r = await api.get<{ items: Provider[]; test_mode_allowed: boolean }>("/comms/providers", { school_id: school() });
+  return { items: r.items || [], test_mode_allowed: !!r.test_mode_allowed };
+}
+
+/** Switches a channel to test mode (logs only) or off. Real accounts are set up separately. */
+export function setTestMode(channel: "sms" | "whatsapp", on: boolean): Promise<Provider> {
+  return api.put("/comms/providers", { school_id: school(), channel, provider: "test", active: on });
+}
+
+export function testSend(body: { channel: "sms" | "whatsapp"; to: string; key: TemplateKey; language: string; values: Record<string, string> }): Promise<Message> {
+  return api.post("/comms/test-send", { school_id: school(), ...body });
 }
 
 export function usage(month?: string): Promise<Usage> {

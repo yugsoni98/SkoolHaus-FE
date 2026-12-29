@@ -16,6 +16,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from ".
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "./ui/tabs";
 import { Avatar, AvatarFallback } from "./ui/avatar";
 import { Label } from "./ui/label";
+import { ProgressCard } from "./ProgressCard";
 import { toast } from "sonner@2.0.3";
 import {
   myHome, myFees, myAttendance, myTimetables, myResults, startOnlinePayment, downloadMyReceipt, downloadMyReportCard,
@@ -370,7 +371,7 @@ export default function FamilyPortal({ initialTab = "overview", viewer = "parent
           <TabsContent value="fees">
             {!fee ? (
               <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-12 text-center text-gray-600">
-                {viewer === "student" ? "Fee details are shown in your parent's account." : "Fees aren't shown for this student yet."}
+                {viewer === "student" ? "The school hasn't put up your fee details yet." : "Fees aren't shown for this student yet."}
               </div>
             ) : (
               <>
@@ -381,14 +382,14 @@ export default function FamilyPortal({ initialTab = "overview", viewer = "parent
                   {stat("Next Due", (() => { const n = fee.invoices.find((i) => i.due > 0 && i.due_on >= today); return n ? rupees(n.due) : "-"; })(), CalendarDays, "bg-blue-50", "text-blue-600",
                     (() => { const n = fee.invoices.find((i) => i.due > 0 && i.due_on >= today); return n ? `${n.label}, ${niceDate(n.due_on)}` : undefined; })())}
                 </div>
-                {viewer === "parent" && <AutopayCard key={current.id} studentId={current.id} child={current.name} balance={fee.balance} onChange={() => void load()} />}
+                {viewer === "parent" && fee.can_pay !== false && <AutopayCard key={current.id} studentId={current.id} child={current.name} balance={fee.balance} onChange={() => void load()} />}
                 <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden mb-6">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-6 border-b border-gray-100">
                     <div>
                       <h3 className="font-semibold text-gray-900">Fee Invoices</h3>
-                      <p className="text-sm text-gray-500 mt-1">Every instalment for {current.name} this year</p>
+                      <p className="text-sm text-gray-500 mt-1">{viewer === "student" ? "Every instalment this year. Your parents can pay online from their account." : `Every instalment for ${current.name} this year`}</p>
                     </div>
-                    {viewer === "parent" && fee.balance > 0 && (
+                    {viewer === "parent" && fee.can_pay !== false && fee.balance > 0 && (
                       <Button onClick={payOnline} disabled={paying} className="flex items-center gap-2 bg-primary hover:bg-primary/90">
                         <CreditCard className="w-4 h-4" />{paying ? "Opening..." : `Pay ${rupees(fee.balance)} Online`}
                       </Button>
@@ -591,7 +592,12 @@ export default function FamilyPortal({ initialTab = "overview", viewer = "parent
                           const s = grid.slots.find((x) => x.day === d && x.period === p.n);
                           return (
                             <TableCell key={d} className={`text-center ${d === todayIdx ? "bg-skoolhaus-light-blue/30" : ""}`}>
-                              {s ? <span className="inline-block px-3 py-1 rounded-lg bg-primary/10 text-primary text-sm font-medium">{s.subject}</span> : <span className="text-gray-300">-</span>}
+                              {s ? (
+                                <div className="inline-block px-3 py-1 rounded-lg bg-primary/10 text-primary">
+                                  <div className="text-sm font-medium">{s.subject_name || s.subject}</div>
+                                  {(s.teacher || s.room) && <div className="text-xs opacity-80">{[s.teacher, s.room].filter(Boolean).join(" · ")}</div>}
+                                </div>
+                              ) : <span className="text-gray-300">-</span>}
                             </TableCell>
                           );
                         })}
@@ -660,6 +666,7 @@ export default function FamilyPortal({ initialTab = "overview", viewer = "parent
                 );
               })}
             </div>
+            {current && <ProgressCard key={current.id} studentId={current.id} name={firstName} />}
           </TabsContent>
         </Tabs>
       )}

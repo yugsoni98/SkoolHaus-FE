@@ -34,8 +34,13 @@ export interface Slot {
   section: string;
   subject_id: string;
   subject: string;
+  /** The subject's full name, where the server sends it. */
+  subject_name?: string;
   teacher_id: string | null;
+  /** The teacher's name, so viewers need no staff list. */
+  teacher?: string | null;
   room_id: string | null;
+  room?: string | null;
   locked: boolean;
 }
 

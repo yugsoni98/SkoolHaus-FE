@@ -65,6 +65,8 @@ export interface MyFeeChild {
   school_id: string;
   name: string;
   balance: number;
+  /** False for a pupil viewing their own fees: paying is for their parents. */
+  can_pay?: boolean;
   invoices: Invoice[];
   payments: Payment[];
 }
@@ -226,4 +228,20 @@ function save(blob: Blob, name: string): void {
   a.download = name;
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
+// Holistic progress card ---------------------------------------------------------------------
+
+export type HpcGoal = "health_wellbeing" | "effective_communicator" | "involved_learner";
+export type HpcLevel = "beginning" | "progressing" | "proficient" | "advanced";
+export type HpcSource = "self" | "peer" | "teacher" | "parent";
+export interface HpcEntry { term: number; goal: HpcGoal; source: HpcSource; level: HpcLevel; note: string | null }
+export interface MyHpc { student_id: string; year_id: string; year: string | null; my_part: "self" | "parent"; goals: HpcGoal[]; levels: HpcLevel[]; items: HpcEntry[] }
+
+export function myHpc(studentId: string): Promise<MyHpc> {
+  return api.get("/me/hpc", { student_id: studentId }, ME);
+}
+
+export async function saveMyHpc(body: { student_id: string; year_id: string; term: number; goal: HpcGoal; level: HpcLevel; note?: string | null }): Promise<HpcEntry[]> {
+  return ((await api.put<{ items: HpcEntry[] }>("/me/hpc", body, ME)).items) || [];
 }

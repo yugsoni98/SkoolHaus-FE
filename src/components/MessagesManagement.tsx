@@ -12,6 +12,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from ".
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "./ui/tabs";
 import { Checkbox } from "./ui/checkbox";
 import { Label } from "./ui/label";
+import { SendingPanel } from "./MessagesSending";
+import { canDo } from "../lib/api/session";
 import { toast } from "sonner@2.0.3";
 import {
   listNotices, createNotice, publishNotice, noticeReceipts, listTemplates, saveTemplate, previewTemplate, listMessages,
@@ -249,6 +251,7 @@ export default function MessagesManagement({ sub_modules = [] }: MessagesManagem
           <TabsTrigger value="notices">Notices</TabsTrigger>
           <TabsTrigger value="templates">Alert Templates</TabsTrigger>
           <TabsTrigger value="log">Delivery Log</TabsTrigger>
+          {canDo("comms.provider.manage", true) && <TabsTrigger value="sending">SMS and WhatsApp</TabsTrigger>}
         </TabsList>
 
         <TabsContent value="notices">
@@ -331,6 +334,8 @@ export default function MessagesManagement({ sub_modules = [] }: MessagesManagem
           </div>
         </TabsContent>
 
+        {canDo("comms.provider.manage", true) && <TabsContent value="sending">{tab === "sending" && <SendingPanel onSent={() => {}} />}</TabsContent>}
+
         <TabsContent value="log">
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
             {stat("Messages", String(messages.length), Inbox, "bg-blue-50", "text-blue-600")}
@@ -372,7 +377,13 @@ export default function MessagesManagement({ sub_modules = [] }: MessagesManagem
                   <TableRow key={m.id} className="border-b border-gray-50 hover:bg-gray-50/50 transition-colors">
                     <TableCell className="py-4 text-sm text-gray-600 whitespace-nowrap">{timeAgo(m.created_at)}</TableCell>
                     <TableCell className="font-medium text-gray-900">{KEY_LABEL[m.key] || label(m.key)}</TableCell>
-                    <TableCell><Badge variant="outline">{m.channel === "none" ? "None" : label(m.channel)}</Badge></TableCell>
+                    <TableCell>
+                      <div className="flex items-center gap-1">
+                        <Badge variant="outline">{m.channel === "none" ? "None" : label(m.channel)}</Badge>
+                        {m.test && <Badge className="bg-amber-50 text-amber-700 border-amber-200 border font-medium">Test</Badge>}
+                      </div>
+                      {m.parts ? <div className="text-xs text-gray-500 mt-1">{m.parts} SMS</div> : null}
+                    </TableCell>
                     <TableCell className="text-sm text-gray-600 max-w-md">{m.body || m.reason || "-"}</TableCell>
                     <TableCell>
                       <Badge className={`${STATUS_TONE[m.status] || ""} border font-medium`}>{m.status === "skipped" ? "Not sent" : label(m.status)}</Badge>
