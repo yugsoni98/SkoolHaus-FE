@@ -3,6 +3,7 @@ import LoginForm from "./components/LoginForm";
 import PasswordReset from "./components/PasswordReset";
 import AcademicYearSetupWizard from "./components/AcademicYearSetupWizard";
 import UnifiedDashboard from "./components/UnifiedDashboard";
+import OpsConsole from "./components/OpsConsole";
 import { Toaster, toast } from "sonner";
 import AnimatedBackground from "./components/AnimatedBackground";
 import LoadingScreen from "./components/LoadingScreen";
@@ -22,7 +23,13 @@ export interface User {
   session?: LegacyUser["session"];
 }
 
+// The SkoolHaus team's console has its own sign-in at /ops; schools never see it.
 export default function App() {
+  if (typeof window !== "undefined" && /^\/ops(\/|$)/.test(window.location.pathname)) return <OpsConsole />;
+  return <SchoolApp />;
+}
+
+function SchoolApp() {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [showPasswordReset, setShowPasswordReset] = useState(false);

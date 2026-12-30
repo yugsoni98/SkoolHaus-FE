@@ -25,7 +25,7 @@ const note = (where, what) => {
 let where = "start";
 
 const dom = new JSDOM('<!doctype html><html><head></head><body><div id="root"></div></body></html>', {
-  url: "http://localhost:3000/",
+  url: WHO === "ops" ? "http://localhost:3000/ops" : "http://localhost:3000/",
   pretendToBeVisual: true,
 });
 const { window } = dom;
@@ -152,6 +152,51 @@ function checkScreen(label) {
 const { mount } = await import("./out/entry.mjs");
 mount();
 await settle();
+
+if (WHO === "ops") {
+  // The SkoolHaus team console: sign in, onboard a school, switch a module, pause and reopen
+  where = "ops sign-in";
+  const byText = (t, root = doc) => [...root.querySelectorAll("button")].find((b) => text(b) === t);
+  type(await until(() => doc.querySelector("#ops-email"), 15000, "the team sign-in"), process.env.E2E_LOGIN);
+  type(doc.querySelector("#ops-password"), process.env.E2E_PASSWORD);
+  type(doc.querySelector("#ops-code"), totp(process.env.E2E_TOTP || ""));
+  press(byText("Sign in"));
+  await until(() => /SkoolHaus team console/.test(text(doc.body)), 15000, "the console");
+  await settle();
+  where = "ops onboard";
+  press(byText("Onboard"));
+  const name = `Emulated Vidya ${Date.now() % 100000}`;
+  type(await until(() => doc.querySelector("#ob-name"), 5000, "the onboarding form"), name);
+  type(doc.querySelector("[aria-label='School 1 name']"), `${name}, Kota`);
+  type(doc.querySelector("[aria-label='School 1 code']"), "K1");
+  type(doc.querySelector("[aria-label='Owner first name']"), "Meera");
+  type(doc.querySelector("[aria-label='Owner phone']"), `98${String(Date.now()).slice(-8)}`);
+  press(byText("Onboard and send the owner's invite"));
+  await until(() => /Schools and modules/.test(text(doc.body)), 15000, "the new organisation");
+  await settle();
+  if (!text(doc.body).includes(name)) note(where, "the new organisation isn't shown");
+  where = "ops module switch";
+  const sw = doc.querySelector("main [role=switch]");
+  const was = sw.getAttribute("aria-checked");
+  press(sw);
+  await settle();
+  if (doc.querySelector("main [role=switch]").getAttribute("aria-checked") === was) note(where, "the module switch didn't change");
+  where = "ops pause";
+  press(byText("Pause"));
+  type(await until(() => doc.querySelector("#move-reason"), 5000, "the pause form"), "Emulated run: checking pause and reopen");
+  press(byText("Pause and sign everyone out"));
+  await until(() => byText("Reopen"), 10000, "the paused organisation");
+  press(byText("Reopen"));
+  type(await until(() => doc.querySelector("#move-reason"), 5000, "the reopen form"), "Emulated run: reopening after the check");
+  press([...doc.querySelectorAll("[role=dialog] button[type=submit]")][0]);
+  await until(() => byText("Pause"), 10000, "the reopened organisation");
+  await settle();
+  const log = text(doc.body);
+  for (const a of ["Onboarded", "Paused", "Reopened"]) if (!log.includes(a)) note("ops log", `no "${a}" entry`);
+  console.log(`[ops] onboarded "${name}", switched a module, paused and reopened it`);
+  console.log(problems.length ? `[ops] ${problems.length} problems:\n  - ${problems.join("\n  - ")}` : `[ops] no problems found`);
+  process.exit(problems.length ? 1 : 0);
+}
 
 if (!process.env.E2E_TOKEN) {
   where = "sign-in";

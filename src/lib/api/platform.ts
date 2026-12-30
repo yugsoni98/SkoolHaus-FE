@@ -37,9 +37,6 @@ export function getSchool(id: string): Promise<SchoolDetail> {
   return api.get<SchoolDetail>(`/platform/schools/${id}`, undefined, { school: id });
 }
 
-export function createSchool(body: { name: Named; code: string }): Promise<SchoolDetail> {
-  return api.post<SchoolDetail>("/platform/schools", body, { school: false });
-}
 
 export function updateSchool(id: string, body: Partial<Pick<SchoolDetail, "name" | "short_name" | "address" | "udise_code" | "medium" | "timezone" | "working_days" | "saturdays_off">>): Promise<SchoolDetail> {
   return api.patch<SchoolDetail>(`/platform/schools/${id}`, body, { school: id });
@@ -55,9 +52,6 @@ export async function schoolModules(schoolId: string): Promise<ModuleInfo[]> {
   return (await api.get<{ items: ModuleInfo[] }>("/me/modules", undefined, { school: schoolId })).items || [];
 }
 
-export function switchModule(schoolId: string, key: string, enabled: boolean): Promise<unknown> {
-  return api.put(`/platform/schools/${schoolId}/modules/${key}`, { enabled }, { school: schoolId });
-}
 
 export function addressText(a: Address | null | undefined): string {
   if (!a) return "";

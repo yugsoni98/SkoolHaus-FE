@@ -42,7 +42,7 @@ import { brandChanged } from "./brand/SchoolBrand";
 
 /** A logo value as an image address: a data or blob address, or older bare base64. */
 const imageSrc = (v: string) => (/^(data:|blob:)/.test(v) ? v : `data:image/png;base64,${v}`);
-import { ModuleInfo, addressText, allModules, createSchool, ensureSchoolContactFields, getSchool, listSchools, schoolModules, switchModule, updateSchool, updateSchoolCustom } from "../lib/api/platform";
+import { ModuleInfo, addressText, allModules, ensureSchoolContactFields, getSchool, listSchools, schoolModules, updateSchool, updateSchoolCustom } from "../lib/api/platform";
 
 
 // {
@@ -103,7 +103,7 @@ interface InstituteCardsProps {
 export default function InstituteCards({ sub_modules }: InstituteCardsProps) {
   // Derive permissions from sub_modules (ids or names). Defaults: allow all if not provided
   const permissions = useMemo(() => {
-    const defaults = { canAdd: true, canEdit: true, canDelete: true, canView: true };
+    const defaults = { canAdd: false, canEdit: true, canDelete: true, canView: true };
     if (!Array.isArray(sub_modules) || sub_modules.length === 0) return defaults;
     const names = sub_modules
       .map((m: any) => (m?.name ?? m?.title ?? "").toString().toLowerCase())
@@ -115,7 +115,8 @@ export default function InstituteCards({ sub_modules }: InstituteCardsProps) {
     const hasView = names.some((n) => n.includes("view") || n.includes("list") || n.includes("get")) || ids.includes(2);
     const hasEdit = names.some((n) => n.includes("edit") || n.includes("update")) || ids.includes(3);
     const hasDelete = names.some((n) => n.includes("delete") || n.includes("remove")) || ids.includes(4);
-    return { canAdd: hasAdd, canEdit: hasEdit, canDelete: hasDelete, canView: hasView };
+    // New schools are added by the SkoolHaus team, never from a school's own account
+    return { canAdd: false, canEdit: hasEdit, canDelete: hasDelete, canView: hasView };
   }, [sub_modules]);
 
   useEffect(() => {
@@ -233,18 +234,8 @@ export default function InstituteCards({ sub_modules }: InstituteCardsProps) {
     }
   };
 
-  // Turn the picked switchable modules on and the rest off
-  const syncModules = async (schoolId: string, wanted: string[], had: string[]) => {
-    const keys = new Set([...wanted, ...had]);
-    for (const key of keys) {
-      const on = wanted.includes(key);
-      if (on !== had.includes(key)) await switchModule(schoolId, key, on);
-    }
-  };
-
   const handleSaveInstitute = async (instituteData: Partial<Institute>) => {
     const name = String(instituteData.name || '').trim();
-    const wanted: string[] = ((instituteData as any).modules || []).map(String);
     const addressLine = String(instituteData.address || '').trim();
     try {
       let id: string;
@@ -254,14 +245,9 @@ export default function InstituteCards({ sub_modules }: InstituteCardsProps) {
           name: { en: name },
           address: addressLine ? { lines: [addressLine] } : {},
         });
-        await syncModules(id, wanted, editingInstitute.modules || []);
       } else {
-        // A short code from the name's initials, such as SVM for Saraswati Vidya Mandir
-        const code = (name.split(/\s+/).map((w) => w[0]).join('').replace(/[^A-Za-z0-9]/g, '').toUpperCase() || 'SCH').slice(0, 8);
-        const created = await createSchool({ name: { en: name }, code });
-        id = String(created.id);
-        if (addressLine) await updateSchool(id, { address: { lines: [addressLine] } });
-        await syncModules(id, wanted, []);
+        // Schools are added by the SkoolHaus team
+        throw new Error("Contact SkoolHaus to add a school");
       }
       // Phone, email, website and year founded go in the school's own fields
       const values: Record<string, unknown> = {
@@ -383,7 +369,7 @@ export default function InstituteCards({ sub_modules }: InstituteCardsProps) {
           </div>
           <h3 className="text-gray-900 mb-2">No institutes found</h3>
           <p className="text-gray-500 mb-6">
-            {searchTerm ? "Try adjusting your search terms" : "Get started by adding your first institute"}
+            {searchTerm ? "Try adjusting your search terms" : "SkoolHaus adds your schools for you. Contact SkoolHaus to add one."}
           </p>
           {!searchTerm && permissions.canAdd && (
             <Button
@@ -932,24 +918,16 @@ function InstituteDialog({ open, onOpenChange, institute, onSave }: InstituteDia
 
             <div className="space-y-2 mt-2">
               <Label>Modules</Label>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                {availableModules.map(m => {
-                  const checked = formData.modules.includes(m.id);
-                  return (
-                    <label key={m.id} className="flex items-center gap-2 p-2 rounded border">
-                      <Checkbox
-                        checked={checked}
-                        onCheckedChange={(val) => {
-                          setFormData(prev => ({
-                            ...prev,
-                            modules: val ? [...prev.modules, m.id] : prev.modules.filter(id => id !== m.id)
-                          }));
-                        }}
-                      />
-                      <span className="text-sm text-gray-700">{m.name}</span>
-                    </label>
-                  );
-                })}
+              <p className="text-xs text-gray-500 -mt-1">Switched on for your school by SkoolHaus. Contact SkoolHaus to change them.</p>
+              <div className="flex flex-wrap gap-2">
+                {availableModules.filter((m) => formData.modules.includes(m.id)).map((m) => (
+                  <span key={m.id} className="text-xs px-3 py-1 rounded-full bg-skoolhaus-light-blue text-skoolhaus-blue font-medium">
+                    {m.name}
+                  </span>
+                ))}
+                {!availableModules.some((m) => formData.modules.includes(m.id)) && (
+                  <span className="text-xs text-gray-500">Only the core modules</span>
+                )}
               </div>
             </div>
 
