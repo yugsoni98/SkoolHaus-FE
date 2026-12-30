@@ -14,6 +14,13 @@
 This frontend talks to the EduCore backend's `/api/v1`. See [docs/api-map.md](docs/api-map.md)
 for how sign-in works now and which screens still use the old endpoints.
 
+## The SkoolHaus team console
+
+`/ops` is a separate sign-in for the SkoolHaus team, who onboard, pause and offboard
+schools and switch their modules. School accounts can't sign in there, and nothing a
+school can do adds schools or changes modules. The backend README says how to add a team
+member.
+
 ## Docker
 
 ```bash
