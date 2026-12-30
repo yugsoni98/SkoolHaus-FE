@@ -281,10 +281,13 @@ export default function StudentManagement({ onBack }: StudentManagementProps) {
       setUploadProgress(40);
       const checked = await importStudents(year.id, body, true);
       if (checked.error_count > 0) {
-        const first = checked.errors[0] as any;
-        const where = first?.line ? `Line ${first.line}: ` : '';
-        const what = Array.isArray(first?.problems) ? first.problems.join(', ') : first?.message || 'check the file';
-        return fail(`${checked.error_count} row(s) need fixing. ${where}${what}`);
+        const lines = (checked.errors as any[]).slice(0, 3).map((e) => {
+          const where = e?.line ? `Line ${e.line}: ` : '';
+          const what = Array.isArray(e?.problems) ? e.problems.join(', ') : e?.message || 'check the file';
+          return `${where}${what}`;
+        });
+        const more = checked.error_count > lines.length ? ` (and ${checked.error_count - lines.length} more)` : '';
+        return fail(`${checked.error_count} row(s) need fixing. ${lines.join('. ')}${more}`);
       }
       setUploadProgress(70);
       const saved = await importStudents(year.id, body, false);
