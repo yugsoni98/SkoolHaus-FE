@@ -202,6 +202,7 @@ if (landed === "wizard") {
 await settle();
 where = "dashboard";
 checkScreen("Dashboard");
+if (process.env.E2E_PRINT_DASHBOARD) console.log(`[${WHO}] dashboard reads: ${text(doc.querySelector("main") || doc.body).slice(0, 1200)}`);
 const schoolName = text(doc.querySelector("header") || doc.body).slice(0, 80);
 console.log(`[${WHO}] signed in; header reads "${schoolName}"`);
 

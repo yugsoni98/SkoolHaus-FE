@@ -317,7 +317,7 @@ export default function FamilyPortal({ initialTab = "overview", viewer = "parent
             )}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
               {stat("Attendance", card?.attendance ? `${Math.round(card.attendance.percent)}%` : "-", Calendar, "bg-emerald-50", "text-emerald-600",
-                card?.attendance ? (card.attendance.today.length ? `Today: ${MARK_LABEL[card.attendance.today[0]]?.label || card.attendance.today[0]}` : "Today not marked yet") : undefined, () => setTab("attendance"))}
+                card?.attendance ? (card.attendance.today?.length ? `Today: ${MARK_LABEL[card.attendance.today[0]]?.label || card.attendance.today[0]}` : "Today not marked yet") : undefined, () => setTab("attendance"))}
               {viewer === "parent"
                 ? stat("Fees Due", card?.fees ? rupees(card.fees.open_total) : "-", Wallet, "bg-amber-50", "text-amber-600",
                   card?.fees?.next_due ? `Next: ${rupees(card.fees.next_due.amount)} on ${niceDate(card.fees.next_due.on)}` : undefined, () => setTab("fees"))

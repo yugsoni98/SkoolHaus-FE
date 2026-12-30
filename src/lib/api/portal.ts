@@ -24,7 +24,7 @@ export interface ChildCard {
   name: string;
   school_id: string;
   class: string | null;
-  attendance?: { today: string[]; percent: number; teaching_days: number; below_minimum: boolean };
+  attendance?: { today: string[] | null; percent: number; teaching_days: number; below_minimum: boolean };
   fees?: { overdue: number; next_due: { amount: number; on: string; label: string } | null; open_total: number };
   coming_up: CalendarItem[];
 }
