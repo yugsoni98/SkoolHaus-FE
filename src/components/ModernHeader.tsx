@@ -20,6 +20,7 @@ import { Avatar, AvatarFallback } from "./ui/avatar";
 import { toast } from "sonner";
 import { SchoolBadge, useSchoolBrand } from "./brand/SchoolBrand";
 import { User as UserType } from "../App";
+import AccountSecurity from "./AccountSecurity";
 
 interface ModernHeaderProps {
   currentUser: UserType;
@@ -57,6 +58,8 @@ export default function ModernHeader({
   }, [brand.name]);
   const [showNotifications, setShowNotifications] = useState(false);
   const [showProfile, setShowProfile] = useState(false);
+  const [showAccount, setShowAccount] = useState(false);
+  const [mfaOn, setMfaOn] = useState(!!currentUser.session?.me.mfa_enabled);
   const [showAcademicYear, setShowAcademicYear] = useState(false);
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [academicYears, setAcademicYears] = useState<AcademicYear[]>([]);
@@ -340,6 +343,10 @@ export default function ModernHeader({
                       </Button>
                       <Button
                         variant="ghost"
+                        onClick={() => {
+                          setShowProfile(false);
+                          setShowAccount(true);
+                        }}
                         className="w-full justify-start text-left p-3 hover:bg-gray-100 transition-colors"
                       >
                         <Settings className="w-4 h-4 mr-3 text-gray-500" />
@@ -461,6 +468,16 @@ export default function ModernHeader({
           </div>
         </div>
       </header>
+
+      <AccountSecurity
+        open={showAccount}
+        onOpenChange={setShowAccount}
+        mfaEnabled={mfaOn}
+        onMfaChange={(on) => {
+          setMfaOn(on);
+          if (currentUser.session) currentUser.session.me.mfa_enabled = on;
+        }}
+      />
 
       {/* Click outside to close dropdowns */}
       {(showNotifications || showProfile || showAcademicYear) && (

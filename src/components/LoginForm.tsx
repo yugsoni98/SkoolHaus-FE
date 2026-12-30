@@ -12,15 +12,19 @@ import { rememberedBrand } from "../lib/api/branding";
 import { PoweredBy, SchoolBadge } from "./brand/SchoolBrand";
 import { User as UserType } from "../App";
 import { errorMessage } from "../lib/api/client";
-import { OrgOption, SignInResult, chooseOrganisation, signInWithPassword, verifyTwoStepCode } from "../lib/api/auth";
+import { OrgOption, SignInResult, chooseOrganisation, isSetupRequired, signInWithPassword, signOut, verifyTwoStepCode } from "../lib/api/auth";
+import { refreshSession } from "../lib/api/client";
+import AuthenticatorSetup from "./AuthenticatorSetup";
 import { loadSession, toLegacyUser } from "../lib/api/session";
 
 interface LoginFormProps {
   onLogin?: (loginResult: any) => void;
   dummyUsers?: UserType[];
+  /** Signed in already, but the role needs an authenticator app set up first. */
+  startWithSetup?: boolean;
 }
 
-export default function LoginForm({ onLogin, dummyUsers = [] }: LoginFormProps) {
+export default function LoginForm({ onLogin, dummyUsers = [], startWithSetup = false }: LoginFormProps) {
   // The school last used on this device leads; SkoolHaus is the fallback
   const [school] = useState(() => rememberedBrand());
   const [showPassword, setShowPassword] = useState(false);
@@ -30,7 +34,7 @@ export default function LoginForm({ onLogin, dummyUsers = [] }: LoginFormProps) 
   const [error, setError] = useState("");
   const [showForgotModal, setShowForgotModal] = useState(false);
   const [rememberMe, setRememberMe] = useState(false);
-  const [step, setStep] = useState<"password" | "code" | "org">("password");
+  const [step, setStep] = useState<"password" | "code" | "org" | "setup">(startWithSetup ? "setup" : "password");
   const [ticket, setTicket] = useState("");
   const [code, setCode] = useState("");
   const [orgOptions, setOrgOptions] = useState<OrgOption[]>([]);
@@ -49,10 +53,38 @@ export default function LoginForm({ onLogin, dummyUsers = [] }: LoginFormProps) 
       setStep("org");
       return;
     }
-    const user = toLegacyUser(await loadSession());
+    let session;
+    try {
+      session = await loadSession();
+    } catch (err) {
+      // The role needs an authenticator app, and this account has none yet.
+      if (isSetupRequired(err)) {
+        setStep("setup");
+        return;
+      }
+      throw err;
+    }
+    const user = toLegacyUser(session);
     if (onLogin) {
       onLogin(user);
     }
+  };
+
+  // After setup the token still says "setup only", so get a fresh one before opening the app.
+  const afterSetup = async () => {
+    if (!(await refreshSession())) throw new Error("Please sign in again.");
+    const user = toLegacyUser(await loadSession());
+    if (onLogin) onLogin(user);
+  };
+
+  const leaveSetup = async () => {
+    try {
+      await signOut();
+    } catch {
+      // Signed out on this device either way
+    }
+    setPassword("");
+    setStep("password");
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -133,7 +165,7 @@ export default function LoginForm({ onLogin, dummyUsers = [] }: LoginFormProps) 
                   transition={{ duration: 0.5, delay: 0.7 }}
                   className="text-3xl font-semibold text-gray-900 mb-3"
                 >
-                  {school ? `Welcome to ${school.name}` : "Welcome to SkoolHaus"}
+                  {step === "setup" ? "Set up your authenticator app" : school ? `Welcome to ${school.name}` : "Welcome to SkoolHaus"}
                 </motion.h1>
 
                 {/* Tagline with beautiful typography */}
@@ -143,7 +175,9 @@ export default function LoginForm({ onLogin, dummyUsers = [] }: LoginFormProps) 
                   transition={{ duration: 0.5, delay: 0.8 }}
                   className="text-gray-600 mb-6"
                 >
-                  Empowering Schools, Teachers & Students
+                  {step === "setup"
+                    ? "Your role signs in with a code from your phone as well as your password."
+                    : "Empowering Schools, Teachers & Students"}
                 </motion.p>
               </CardHeader>
 
@@ -163,6 +197,9 @@ export default function LoginForm({ onLogin, dummyUsers = [] }: LoginFormProps) 
                   </motion.div>
                 )}
 
+                {step === "setup" ? (
+                  <AuthenticatorSetup onDone={afterSetup} onCancel={leaveSetup} cancelLabel="Sign out" />
+                ) : (
                 <form onSubmit={handleSubmit} className="space-y-6">
                   {step === "password" && (<>
                   {/* Username Field */}
@@ -371,8 +408,10 @@ export default function LoginForm({ onLogin, dummyUsers = [] }: LoginFormProps) 
                   </motion.div>
                   )}
                 </form>
+                )}
 
                 {/* Additional Options */}
+                {step !== "setup" && (
                 <motion.div
                   initial={{ opacity: 0 }}
                   animate={{ opacity: 1 }}
@@ -391,6 +430,7 @@ export default function LoginForm({ onLogin, dummyUsers = [] }: LoginFormProps) 
                     </motion.a>
                   </p>
                 </motion.div>
+                )}
                 <div className="flex justify-center mt-6">
                   <PoweredBy height={12} />
                 </div>

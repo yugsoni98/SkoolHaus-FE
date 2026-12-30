@@ -7,7 +7,7 @@ import { Toaster, toast } from "sonner";
 import AnimatedBackground from "./components/AnimatedBackground";
 import LoadingScreen from "./components/LoadingScreen";
 import { errorMessage, onSignedOut, refreshSession } from "./lib/api/client";
-import { signOut } from "./lib/api/auth";
+import { isSetupRequired, signOut } from "./lib/api/auth";
 import { LegacyUser, loadSession, schoolName, toLegacyUser } from "./lib/api/session";
 
 export interface User {
@@ -29,12 +29,15 @@ export default function App() {
   const [showAcademicYearSetup, setShowAcademicYearSetup] = useState(false);
 
   const [booting, setBooting] = useState(true);
+  // Signed in, but the role needs an authenticator app before anything else
+  const [needsSetup, setNeedsSetup] = useState(false);
 
   const clearUserState = () => {
     setCurrentUser(null);
     setIsAuthenticated(false);
     setShowPasswordReset(false);
     setShowAcademicYearSetup(false);
+    setNeedsSetup(false);
     localStorage.removeItem("loginResponse");
     localStorage.removeItem("authToken");
     localStorage.removeItem('institute_name');
@@ -51,8 +54,9 @@ export default function App() {
           const user = toLegacyUser(await loadSession());
           if (!cancelled) handleLogin(user);
         }
-      } catch {
-        // Not signed in: show the login form.
+      } catch (err) {
+        // Not signed in: show the login form, or the authenticator setup if that is all that's left.
+        if (!cancelled && isSetupRequired(err)) setNeedsSetup(true);
       } finally {
         if (!cancelled) setBooting(false);
       }
@@ -66,6 +70,7 @@ export default function App() {
   // Handle a signed-in user from the login form or the refresh above
   const handleLogin = (user: LegacyUser) => {
     if (!user) return false;
+    setNeedsSetup(false);
     // School name for the sidebar and header, as before
     localStorage.setItem('institute_name', schoolName(user.session.school));
     localStorage.setItem('institute_logo', '');
@@ -238,7 +243,7 @@ export default function App() {
     <>
       <div className="relative min-h-screen overflow-hidden">
         <AnimatedBackground />
-        <LoginForm onLogin={handleLogin} />
+        <LoginForm onLogin={handleLogin} startWithSetup={needsSetup} />
       </div>
       <Toaster position="top-right" />
     </>

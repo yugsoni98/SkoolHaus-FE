@@ -43,6 +43,7 @@ window.URL.createObjectURL = () => "blob:emulated";
 window.URL.revokeObjectURL = () => {};
 
 // Calls go to the backend; a refresh with E2E_TOKEN set answers with that token
+const jar = new Map();
 window.fetch = async (input, init = {}) => {
   let url = typeof input === "string" ? input : input.url;
   if (url.startsWith("/")) url = new URL(url, "http://localhost:3000").href;
@@ -50,7 +51,17 @@ window.fetch = async (input, init = {}) => {
     return new Response(JSON.stringify({ status: "signed_in", access_token: process.env.E2E_TOKEN, expires_in: 900 }), { status: 200, headers: { "Content-Type": "application/json" } });
   }
   if (url.startsWith("http://localhost:3000/brand/") || url.startsWith("blob:")) return new Response("", { status: 200 });
-  const res = await nativeFetch(url, { method: init.method, headers: init.headers, body: init.body, signal: init.signal });
+  // A small cookie jar, so the refresh cookie set at sign-in comes back as a browser would
+  const headers = new Headers(init.headers || {});
+  headers.set("Origin", "http://localhost:3000"); // a browser sends this on calls to the API
+  if (jar.size) headers.set("Cookie", [...jar].map(([k, v]) => `${k}=${v}`).join("; "));
+  const res = await nativeFetch(url, { method: init.method, headers, body: init.body, signal: init.signal });
+  for (const c of res.headers.getSetCookie?.() || []) {
+    const [pair] = c.split(";");
+    const at = pair.indexOf("=");
+    if (/max-age=0/i.test(c)) jar.delete(pair.slice(0, at));
+    else jar.set(pair.slice(0, at), pair.slice(at + 1));
+  }
   if (res.status >= 500) note(where, `API ${res.status} ${init.method || "GET"} ${new URL(url).pathname}`);
   else if (res.status >= 400 && process.env.E2E_SHOW_4XX) note(where, `API ${res.status} ${init.method || "GET"} ${new URL(url).pathname}`);
   return res;
@@ -59,7 +70,7 @@ window.Response = Response;
 window.Headers = Headers;
 window.Request = Request;
 
-for (const k of ["window", "document", "navigator", "localStorage", "sessionStorage", "location", "history", "HTMLElement", "HTMLInputElement", "Node", "Element", "Event", "CustomEvent", "KeyboardEvent", "MouseEvent", "PointerEvent", "FocusEvent", "getComputedStyle", "requestAnimationFrame", "cancelAnimationFrame", "matchMedia", "ResizeObserver", "IntersectionObserver", "MutationObserver", "DocumentFragment", "SVGElement", "FileReader", "Blob", "File", "FormData", "DOMParser", "fetch"]) {
+for (const k of ["window", "document", "navigator", "localStorage", "sessionStorage", "location", "history", "HTMLElement", "HTMLInputElement", "Node", "Element", "Event", "CustomEvent", "KeyboardEvent", "MouseEvent", "PointerEvent", "FocusEvent", "getComputedStyle", "requestAnimationFrame", "cancelAnimationFrame", "matchMedia", "ResizeObserver", "IntersectionObserver", "MutationObserver", "DocumentFragment", "SVGElement", "FileReader", "Blob", "File", "FormData", "DOMParser", "NodeFilter", "fetch"]) {
   if (window[k] !== undefined) Object.defineProperty(globalThis, k, { value: window[k], configurable: true, writable: true });
 }
 globalThis.PointerEvent ||= window.MouseEvent;
@@ -86,7 +97,7 @@ async function until(fn, ms = 15000, what = "something") {
     if (v) return v;
     await sleep(100);
   }
-  throw new Error(`timed out waiting for ${what}`);
+  throw new Error(`timed out waiting for ${what}; the page reads: ${text(doc.body).slice(0, 300)}`);
 }
 
 function type(el, value) {
@@ -149,13 +160,45 @@ if (!process.env.E2E_TOKEN) {
   type(user, process.env.E2E_LOGIN);
   type(doc.querySelector("#password"), process.env.E2E_PASSWORD);
   press([...doc.querySelectorAll("button[type=submit]")][0]);
-  const step = await until(() => doc.querySelector("#code") || doc.querySelector("header"), 20000, "the code step or the app");
+  const orgButton = () => [...doc.querySelectorAll("button")].find((b) => b.closest("form") && /Choose where/.test(text(b.closest("form"))) && b.type === "button");
+  let step = await until(() => doc.querySelector("#code") || doc.querySelector("header") || doc.querySelector("[data-testid=totp-secret]") || orgButton(), 20000, "the code step or the app");
+  if (step.tagName === "BUTTON") {
+    // More than one organisation: take the one named in E2E_ORG, else the last
+    const all = [...step.closest("form").querySelectorAll("button[type=button]")];
+    press(all.find((b) => process.env.E2E_ORG && text(b).includes(process.env.E2E_ORG)) || all[all.length - 1]);
+    step = await until(() => doc.querySelector("#code") || doc.querySelector("header") || doc.querySelector("[data-testid=totp-secret]"), 20000, "the code step or the app");
+  }
   if (step.id === "code") {
     type(step, totp(process.env.E2E_TOTP || ""));
     press([...doc.querySelectorAll("button[type=submit]")][0]);
   }
 }
-await until(() => doc.querySelector("aside nav"), 30000, "the app after sign-in");
+
+// A role that needs an authenticator app and has none: go through the setup screen
+const wizard = () => /Academic Year Setup/.test(text(doc.body)) && doc.body;
+const secretEl = await until(() => doc.querySelector("[data-testid=totp-secret]") || doc.querySelector("aside nav") || wizard(), 30000, "the app or the setup");
+if (secretEl.dataset?.testid === "totp-secret") {
+  where = "authenticator setup";
+  if (!doc.querySelector("svg[aria-label='QR code for your authenticator app'] path")) note(where, "no QR code drawn");
+  const secret = text(secretEl).replace(/\s+/g, "");
+  const byText = (t) => [...doc.querySelectorAll("button")].find((b) => text(b) === t);
+  press(byText("I've added it"));
+  const box = await until(() => doc.querySelector("#totp-code"), 5000, "the code box");
+  type(box, totp(secret));
+  press(await until(() => { const b = byText("Check code"); return b && !b.disabled && b; }, 5000, "the check button"));
+  const codes = await until(() => doc.querySelector("[data-testid=backup-codes]"), 10000, "the backup codes");
+  console.log(`[${WHO}] authenticator set up; ${codes.querySelectorAll("code").length} backup codes shown`);
+  press(doc.querySelector("#codes-saved"));
+  press(await until(() => { const b = byText("Continue"); return b && !b.disabled && b; }, 5000, "the continue button"));
+  if (process.env.E2E_SECRET_OUT) (await import("node:fs")).writeFileSync(process.env.E2E_SECRET_OUT, secret);
+}
+const landed = await until(() => doc.querySelector("aside nav") || (wizard() && "wizard"), 30000, "the app after sign-in");
+if (landed === "wizard") {
+  // A new school: the first screen is the academic year wizard, as it should be
+  console.log(`[${WHO}] signed in; the academic year setup opened first (new school)`);
+  console.log(problems.length ? `[${WHO}] ${problems.length} problems:\n  - ${problems.join("\n  - ")}` : `[${WHO}] no problems found`);
+  process.exit(problems.length ? 1 : 0);
+}
 await settle();
 where = "dashboard";
 checkScreen("Dashboard");

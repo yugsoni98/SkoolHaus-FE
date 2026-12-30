@@ -1,5 +1,5 @@
 /** Sign-in, two-step codes, choosing an organisation, sign-out and passwords. */
-import { api, endSession, setAccessToken } from "./client";
+import { ApiError, api, endSession, setAccessToken } from "./client";
 
 export interface OrgOption {
   account_id: string;
@@ -87,4 +87,35 @@ export function confirmPasswordReset(challengeId: string, code: string, newPassw
 
 export function changePassword(currentPassword: string, newPassword: string): Promise<{ ok: boolean }> {
   return api.post("/me/password", { current_password: currentPassword, new_password: newPassword }, { school: false });
+}
+
+// Authenticator app (TOTP) -------------------------------------------------------------
+
+/** True when the server says this sign-in may only set up an authenticator app. */
+export function isSetupRequired(err: unknown): boolean {
+  return err instanceof ApiError && err.code === "auth.mfa_setup_required";
+}
+
+export interface AuthenticatorSecret {
+  secret: string;
+  otpauth_uri: string;
+}
+
+/** Start (or restart) setup: a new secret that only counts once a code from it is checked. */
+export function startAuthenticatorSetup(): Promise<AuthenticatorSecret> {
+  return api.post<AuthenticatorSecret>("/me/mfa/totp", undefined, { school: false });
+}
+
+/** Check the first code; the answer is the one-time list of backup codes. */
+export async function confirmAuthenticator(code: string): Promise<string[]> {
+  const r = await api.post<{ recovery_codes: string[] }>(
+    "/me/mfa/totp/confirm",
+    { code: code.replace(/\s+/g, "") },
+    { school: false },
+  );
+  return r.recovery_codes || [];
+}
+
+export function removeAuthenticator(): Promise<{ ok: boolean }> {
+  return api.del("/me/mfa/totp", { school: false });
 }
