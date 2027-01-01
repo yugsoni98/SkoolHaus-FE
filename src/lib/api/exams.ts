@@ -1,5 +1,6 @@
 /** Assessment plans, marks sheets, results, report cards and the progress card. */
 import { api } from "./client";
+import { type Accepted, type OnProgress, runInBackground } from "./jobs";
 
 export type ComponentKind = "theory" | "practical" | "internal";
 
@@ -140,8 +141,12 @@ export function reopenSheet(id: string, reason: string): Promise<{ id: string; s
   return api.post(`/exams/sheets/${id}/reopen`, { reason });
 }
 
-export function compute(planId: string, sectionId?: string): Promise<{ counts: Record<string, number> }> {
-  return api.post(`/exams/plans/${planId}/compute`, { section_id: sectionId || null });
+/** Works out results in the background; onProgress follows it. */
+export function compute(planId: string, sectionId?: string, onProgress?: OnProgress): Promise<{ counts: Record<string, number> }> {
+  return runInBackground(
+    () => api.post<Accepted<{ counts: Record<string, number> }>>(`/exams/plans/${planId}/compute`, { section_id: sectionId || null }, { query: { background: true } }),
+    onProgress,
+  );
 }
 
 export async function results(planId: string, sectionId?: string): Promise<StudentResult[]> {

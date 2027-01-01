@@ -69,6 +69,7 @@ export default function TimetableManagement({ sub_modules = [] }: TimetableManag
   const [teacherId, setTeacherId] = useState("");
   const [grid, setGrid] = useState<Grid | null>(null);
   const [busy, setBusy] = useState(false);
+  const [genProgress, setGenProgress] = useState<number | null>(null);
   const [notes, setNotes] = useState<{ section: string; subject: string; reason: string }[]>([]);
 
   const [cell, setCell] = useState<{ day: number; period: number; slot: Slot | null } | null>(null);
@@ -204,7 +205,8 @@ export default function TimetableManagement({ sub_modules = [] }: TimetableManag
 
   const runGenerate = () => run(async () => {
     if (!tt) return;
-    const r = await generate(tt.id);
+    setGenProgress(0);
+    const r = await generate(tt.id, (p) => setGenProgress(p)).finally(() => setGenProgress(null));
     setNotes(r.notes || []);
     toast.success(`${r.placed} of ${r.lessons} periods placed${r.unplaced ? `, ${r.unplaced} could not fit` : ""}`);
     await loadGrid();
@@ -406,7 +408,7 @@ export default function TimetableManagement({ sub_modules = [] }: TimetableManag
                     )}
                     {canManage && tt.status === "draft" && (
                       <Button variant="outline" disabled={busy} onClick={runGenerate} className="flex items-center gap-2 border-gray-200 hover:border-primary hover:text-primary">
-                        <Wand2 className="w-4 h-4" />{busy ? "Working..." : "Generate"}
+                        <Wand2 className="w-4 h-4" />{genProgress !== null ? `Working... ${genProgress}%` : busy ? "Working..." : "Generate"}
                       </Button>
                     )}
                     {canManage && tt.status === "draft" && (

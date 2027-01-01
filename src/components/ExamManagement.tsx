@@ -95,6 +95,7 @@ export default function ExamManagement({ sub_modules = [] }: ExamManagementProps
   const [classSubjects, setClassSubjects] = useState<string[]>([]);
   const [sectionId, setSectionId] = useState("");
   const [busy, setBusy] = useState(false);
+  const [computeProgress, setComputeProgress] = useState<number | null>(null);
 
   // Marks entry
   const [componentId, setComponentId] = useState("");
@@ -289,7 +290,8 @@ export default function ExamManagement({ sub_modules = [] }: ExamManagementProps
 
   const runCompute = () => run(async () => {
     if (!planId) return;
-    const r = await compute(planId, sectionId || undefined);
+    setComputeProgress(0);
+    const r = await compute(planId, sectionId || undefined, (p) => setComputeProgress(p)).finally(() => setComputeProgress(null));
     toast.success(`Results worked out: ${Object.entries(r.counts).map(([k, v]) => `${v} ${label(k).toLowerCase()}`).join(", ")}`);
     await loadResults();
   });
@@ -525,7 +527,7 @@ export default function ExamManagement({ sub_modules = [] }: ExamManagementProps
                 <SelectContent>{sections.map((s) => <SelectItem key={s.id} value={s.id}>{planClass ? className(planClass) : ""} {s.name}</SelectItem>)}</SelectContent>
               </Select>
               <div className="flex flex-wrap gap-2">
-                <Button variant="outline" disabled={busy} onClick={runCompute} className="flex items-center gap-2 border-gray-200 hover:border-primary hover:text-primary"><Calculator className="w-4 h-4" />Work Out Results</Button>
+                <Button variant="outline" disabled={busy} onClick={runCompute} className="flex items-center gap-2 border-gray-200 hover:border-primary hover:text-primary"><Calculator className="w-4 h-4" />{computeProgress !== null ? `Working... ${computeProgress}%` : "Work Out Results"}</Button>
                 <Button variant="outline" disabled={busy || !planId} onClick={() => run(() => downloadBoardExport(planId, "cbse"))} className="flex items-center gap-2 border-gray-200 hover:border-primary hover:text-primary"><Download className="w-4 h-4" />Board CSV</Button>
                 <Button variant="outline" disabled={busy || !planId} onClick={() => run(() => downloadBoardExport(planId, "cbse", "xlsx"))} className="flex items-center gap-2 border-gray-200 hover:border-primary hover:text-primary"><Download className="w-4 h-4" />Board Excel</Button>
                 {canManage && (

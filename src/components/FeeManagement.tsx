@@ -165,6 +165,7 @@ export default function FeeManagement({ sub_modules = [] }: FeeManagementProps) 
   const [req, setReq] = useState<{ student: StudentRow | null; concession_id: string; reason: string }>({ student: null, concession_id: "", reason: "" });
 
   const [saving, setSaving] = useState(false);
+  const [runProgress, setRunProgress] = useState<number | null>(null);
 
   useEffect(() => {
     (async () => {
@@ -380,8 +381,9 @@ export default function FeeManagement({ sub_modules = [] }: FeeManagementProps) 
   const runGenerate = async (dryRun: boolean) => {
     if (!year) return;
     setSaving(true);
+    setRunProgress(0);
     try {
-      const r = await generateInvoices(year.id, dryRun);
+      const r = await generateInvoices(year.id, dryRun, (p) => setRunProgress(p));
       if (dryRun) setPreview(r);
       else {
         setPreview(null);
@@ -391,6 +393,7 @@ export default function FeeManagement({ sub_modules = [] }: FeeManagementProps) 
       toast.error(errorMessage(e));
     } finally {
       setSaving(false);
+      setRunProgress(null);
     }
   };
 
@@ -795,7 +798,7 @@ export default function FeeManagement({ sub_modules = [] }: FeeManagementProps) 
                 <div className="lg:col-span-2 space-y-4">
                   <div className="flex flex-wrap gap-3 justify-end">
                     <Button variant="outline" disabled={saving || !structures.some((s) => s.status === "approved")} onClick={() => runGenerate(true)} className="flex items-center gap-2 border-gray-200 hover:border-primary hover:text-primary">
-                      <FileText className="w-4 h-4" />Issue Invoices
+                      <FileText className="w-4 h-4" />{runProgress !== null && !preview ? `Working... ${runProgress}%` : "Issue Invoices"}
                     </Button>
                     <Button disabled={!heads.length} onClick={() => openStructure(null)} className="flex items-center gap-2 bg-primary hover:bg-primary/90">
                       <Plus className="w-4 h-4" />New Fee Structure
@@ -1091,7 +1094,7 @@ export default function FeeManagement({ sub_modules = [] }: FeeManagementProps) 
               {preview.already_issued > 0 && <p className="text-sm text-gray-600">{preview.already_issued} were issued before and are left as they are.</p>}
               <div className="flex gap-3 pt-2">
                 <Button variant="outline" className="flex-1 h-11 border-gray-200" onClick={() => setPreview(null)}>Cancel</Button>
-                <Button className="flex-1 h-11 bg-primary hover:bg-primary/90" disabled={saving || preview.invoices === 0} onClick={() => runGenerate(false)}>Issue {preview.invoices} Invoices</Button>
+                <Button className="flex-1 h-11 bg-primary hover:bg-primary/90" disabled={saving || preview.invoices === 0} onClick={() => runGenerate(false)}>{runProgress !== null ? `Issuing... ${runProgress}%` : `Issue ${preview.invoices} Invoices`}</Button>
               </div>
             </div>
           )}
