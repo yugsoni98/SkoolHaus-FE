@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { DataLoader } from "./LoadingScreen";
 import { motion } from "motion/react";
-import { Bell, CheckCircle2, Megaphone } from "lucide-react";
+import { Bell, CheckCircle2, GraduationCap, Megaphone } from "lucide-react";
 import { Button } from "./ui/button";
 import { Badge } from "./ui/badge";
 import { Card, CardContent } from "./ui/card";
@@ -9,7 +9,8 @@ import { toast } from "sonner@2.0.3";
 import { myNotices, markNoticeRead, acknowledgeNotice, inLanguage, timeAgo, type Notice } from "../lib/api/comms";
 import { errorMessage } from "../lib/api/client";
 
-/** The notices sent to the person signed in: a parent, a student or a staff member. */
+/** The notices sent to the person signed in: a parent, a student or a staff member. When
+ * results are published the school's notice about them shows here too. */
 export default function NoticeInbox() {
   const [notices, setNotices] = useState<Notice[]>([]);
   const [open, setOpen] = useState<string | null>(null);
@@ -78,15 +79,24 @@ export default function NoticeInbox() {
             <Card onClick={() => openNotice(n)} className={`cursor-pointer border-gray-200 hover:shadow-md transition-shadow ${!n.read_at ? "bg-skoolhaus-light-blue/30" : ""}`}>
               <CardContent className="p-5">
                 <div className="flex items-start gap-4">
-                  <div className="w-10 h-10 rounded-xl bg-blue-50 flex items-center justify-center flex-shrink-0">
-                    <Megaphone className="w-5 h-5 text-blue-600" />
-                  </div>
+                  {n.audience === "results" ? (
+                    <div className="w-10 h-10 rounded-xl bg-emerald-50 flex items-center justify-center flex-shrink-0">
+                      <GraduationCap className="w-5 h-5 text-emerald-600" />
+                    </div>
+                  ) : (
+                    <div className="w-10 h-10 rounded-xl bg-blue-50 flex items-center justify-center flex-shrink-0">
+                      <Megaphone className="w-5 h-5 text-blue-600" />
+                    </div>
+                  )}
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center justify-between gap-3">
                       <h3 className={`text-gray-900 ${!n.read_at ? "font-semibold" : "font-medium"}`}>{inLanguage(n.title, lang)}</h3>
                       <span className="text-xs text-gray-400 whitespace-nowrap">{timeAgo(n.published_at)}</span>
                     </div>
                     <p className={`text-sm text-gray-600 mt-1 whitespace-pre-line ${open === n.id ? "" : "line-clamp-2"}`}>{inLanguage(n.body, lang)}</p>
+                    {n.audience === "results" && (
+                      <Badge className="mt-3 bg-emerald-50 text-emerald-700 border-emerald-200 border font-medium w-fit">Results are in the Results tab</Badge>
+                    )}
                     {n.needs_ack && (
                       <div className="mt-3" onClick={(e) => e.stopPropagation()}>
                         {n.acked_at ? (

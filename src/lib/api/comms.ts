@@ -1,9 +1,13 @@
 /** Notices, message templates, the delivery log and a person's own inbox. */
 import { api, getSchoolId } from "./client";
 
-export type Audience = "school" | "classes" | "sections" | "staff";
+/** "results" is the notice SkoolHaus makes itself when exam results are published. */
+export type Audience = "school" | "classes" | "sections" | "staff" | "results";
 export type Channel = "push" | "whatsapp" | "sms" | "email";
-export type TemplateKey = "absence_alert" | "fee_due" | "fee_overdue" | "payment_receipt" | "notice";
+/** How a notice goes out besides the inbox: app push by default; SMS or WhatsApp reach
+ * parents without the app (test mode until the school's accounts are live). */
+export type NoticeChannel = "push" | "whatsapp" | "sms";
+export type TemplateKey = "absence_alert" | "fee_due" | "fee_overdue" | "payment_receipt" | "notice" | "results_published";
 
 export interface Notice {
   id: string;
@@ -14,11 +18,14 @@ export interface Notice {
   class_ids: string[];
   section_ids: string[];
   needs_ack: boolean;
+  channels?: NoticeChannel[];
   status: "draft" | "published" | string;
   published_at: string | null;
   read_at?: string | null;
   acked_at?: string | null;
   reached?: number;
+  /** Parents without the app reached by SMS or WhatsApp. */
+  by_text?: number;
 }
 
 export interface Receipts {
@@ -89,7 +96,7 @@ export async function listNotices(): Promise<Notice[]> {
   return items(await api.get("/comms/notices", { school_id: school() }));
 }
 
-export function createNotice(body: { title: string; body: string; audience: Audience; class_ids?: string[]; section_ids?: string[]; needs_ack?: boolean; language?: string }): Promise<Notice> {
+export function createNotice(body: { title: string; body: string; audience: Audience; class_ids?: string[]; section_ids?: string[]; needs_ack?: boolean; language?: string; channels?: NoticeChannel[] }): Promise<Notice> {
   const lang = body.language || "en";
   return api.post("/comms/notices", {
     school_id: school(),
@@ -99,7 +106,13 @@ export function createNotice(body: { title: string; body: string; audience: Audi
     class_ids: body.class_ids || [],
     section_ids: body.section_ids || [],
     needs_ack: !!body.needs_ack,
+    channels: body.channels && body.channels.length ? body.channels : ["push"],
   });
+}
+
+/** Changes a draft, or a notice that reached nobody, so it can be published again. */
+export function updateNotice(id: string, body: { title?: Record<string, string>; body?: Record<string, string>; audience?: Audience; class_ids?: string[]; section_ids?: string[]; channels?: NoticeChannel[]; needs_ack?: boolean }): Promise<Notice> {
+  return api.patch(`/comms/notices/${id}`, body);
 }
 
 export function publishNotice(id: string): Promise<Notice> {

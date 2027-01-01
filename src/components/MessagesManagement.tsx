@@ -16,9 +16,9 @@ import { SendingPanel } from "./MessagesSending";
 import { canDo } from "../lib/api/session";
 import { toast } from "sonner@2.0.3";
 import {
-  listNotices, createNotice, publishNotice, noticeReceipts, listTemplates, saveTemplate, previewTemplate, listMessages,
+  listNotices, createNotice, updateNotice, publishNotice, noticeReceipts, listTemplates, saveTemplate, previewTemplate, listMessages,
   usage, inLanguage, timeAgo, type Notice, type Audience, type Template, type Message, type Usage, type Receipts,
-  type Channel, type TemplateKey,
+  type Channel, type TemplateKey, type NoticeChannel,
 } from "../lib/api/comms";
 import { activeYear, listClasses, text, type SchoolClass } from "../lib/api/academic";
 import { rupees } from "../lib/api/fees";
@@ -41,7 +41,24 @@ const KEY_LABEL: Record<string, string> = {
   fee_overdue: "Fee overdue reminder",
   payment_receipt: "Payment receipt",
   notice: "New notice",
+  results_published: "Results published",
 };
+
+/** How a notice goes out besides the Notices inbox. */
+type Delivery = "app" | "app_text" | "text";
+const DELIVERY: { value: Delivery; label: string; channels: NoticeChannel[] }[] = [
+  { value: "app", label: "App only", channels: ["push"] },
+  { value: "app_text", label: "App, and SMS or WhatsApp for parents without the app", channels: ["push", "whatsapp", "sms"] },
+  { value: "text", label: "SMS or WhatsApp to every parent", channels: ["whatsapp", "sms"] },
+];
+const deliveryOf = (channels?: string[]): Delivery => {
+  const c = channels && channels.length ? channels : ["push"];
+  if (!c.includes("sms") && !c.includes("whatsapp")) return "app";
+  return c.includes("push") ? "app_text" : "text";
+};
+
+type Draft = { title: string; body: string; audience: Audience; class_ids: string[]; section_ids: string[]; needs_ack: boolean; language: string; delivery: Delivery };
+const EMPTY_DRAFT: Draft = { title: "", body: "", audience: "school", class_ids: [], section_ids: [], needs_ack: false, language: "en", delivery: "app" };
 
 const STATUS_TONE: Record<string, string> = {
   draft: "bg-slate-50 text-slate-700 border-slate-200",
@@ -74,7 +91,9 @@ export default function MessagesManagement({ sub_modules = [] }: MessagesManagem
   const [notices, setNotices] = useState<Notice[]>([]);
   const [receipts, setReceipts] = useState<Record<string, Receipts>>({});
   const [composeOpen, setComposeOpen] = useState(false);
-  const [draft, setDraft] = useState<{ title: string; body: string; audience: Audience; class_ids: string[]; section_ids: string[]; needs_ack: boolean; language: string }>({ title: "", body: "", audience: "school", class_ids: [], section_ids: [], needs_ack: false, language: "en" });
+  const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT);
+  // a notice being fixed: a draft, or one published to nobody
+  const [editing, setEditing] = useState<Notice | null>(null);
   const [saving, setSaving] = useState(false);
 
   const [templates, setTemplates] = useState<{ items: Template[]; built_in: Template[] }>({ items: [], built_in: [] });
@@ -144,12 +163,24 @@ export default function MessagesManagement({ sub_modules = [] }: MessagesManagem
     if (draft.audience === "sections" && !draft.section_ids.length) return toast.error("Choose at least one section");
     setSaving(true);
     try {
-      const n = await createNotice({ ...draft, title: draft.title.trim(), body: draft.body.trim() });
+      const channels = DELIVERY.find((d) => d.value === draft.delivery)?.channels || ["push"];
+      const n = editing
+        ? await updateNotice(editing.id, {
+            title: { [draft.language]: draft.title.trim() },
+            body: { [draft.language]: draft.body.trim() },
+            audience: draft.audience,
+            class_ids: draft.audience === "classes" ? draft.class_ids : [],
+            section_ids: draft.audience === "sections" ? draft.section_ids : [],
+            needs_ack: draft.needs_ack,
+            channels,
+          })
+        : await createNotice({ ...draft, title: draft.title.trim(), body: draft.body.trim(), channels });
       if (publish) {
         const p = await publishNotice(n.id);
-        toast.success(`Notice published to ${p.reached ?? 0} people`);
+        toast.success(published(p));
       } else toast.success("Notice saved as a draft");
       setComposeOpen(false);
+      setEditing(null);
       void loadNotices();
     } catch (e) {
       toast.error(errorMessage(e, "Notice not saved"));
@@ -158,10 +189,29 @@ export default function MessagesManagement({ sub_modules = [] }: MessagesManagem
     }
   };
 
+  const published = (p: Notice) =>
+    `Notice published to ${p.reached ?? 0} people${p.by_text ? `, and ${p.by_text} by SMS or WhatsApp` : ""}`;
+
+  const fix = (n: Notice) => {
+    const lang = n.title.en !== undefined ? "en" : Object.keys(n.title)[0] || "en";
+    setDraft({
+      title: n.title[lang] || "",
+      body: n.body[lang] || "",
+      audience: n.audience,
+      class_ids: n.class_ids,
+      section_ids: n.section_ids,
+      needs_ack: n.needs_ack,
+      language: lang,
+      delivery: deliveryOf(n.channels),
+    });
+    setEditing(n);
+    setComposeOpen(true);
+  };
+
   const publish = async (n: Notice) => {
     try {
       const p = await publishNotice(n.id);
-      toast.success(`Notice published to ${p.reached ?? 0} people`);
+      toast.success(published(p));
       void loadNotices();
     } catch (e) {
       toast.error(errorMessage(e));
@@ -199,6 +249,7 @@ export default function MessagesManagement({ sub_modules = [] }: MessagesManagem
   };
 
   const audienceText = (n: Notice) => {
+    if (n.audience === "results") return "Families of the pupils whose results were published";
     if (n.audience === "school") return "Whole school";
     if (n.audience === "staff") return "Staff";
     if (n.audience === "classes") return classes.filter((c) => n.class_ids.includes(c.id)).map(className).join(", ") || `${n.class_ids.length} classes`;
@@ -239,7 +290,7 @@ export default function MessagesManagement({ sub_modules = [] }: MessagesManagem
           </div>
         </div>
         {canManage && (
-          <Button onClick={() => { setDraft({ title: "", body: "", audience: "school", class_ids: [], section_ids: [], needs_ack: false, language: "en" }); setComposeOpen(true); }} className="flex items-center gap-2 bg-primary hover:bg-primary/90 transition-colors">
+          <Button onClick={() => { setDraft(EMPTY_DRAFT); setEditing(null); setComposeOpen(true); }} className="flex items-center gap-2 bg-primary hover:bg-primary/90 transition-colors">
             <Plus className="w-4 h-4" />
             <span className="hidden sm:inline">New Notice</span>
           </Button>
@@ -281,6 +332,9 @@ export default function MessagesManagement({ sub_modules = [] }: MessagesManagem
                       <div className="flex flex-col items-end gap-2 min-w-40">
                         {n.status === "draft" && canManage && (
                           <Button size="sm" onClick={() => publish(n)} className="flex items-center gap-2 bg-primary hover:bg-primary/90"><Send className="w-3 h-3" />Publish</Button>
+                        )}
+                        {n.status === "published" && canManage && n.audience !== "results" && r && r.reached === 0 && (
+                          <Button size="sm" variant="outline" onClick={() => fix(n)} className="flex items-center gap-2 border-amber-200 text-amber-700 hover:bg-amber-50"><AlertTriangle className="w-3 h-3" />Reached nobody: fix and publish</Button>
                         )}
                         {r && (
                           <div className="text-right">
@@ -403,9 +457,9 @@ export default function MessagesManagement({ sub_modules = [] }: MessagesManagem
           <DialogHeader>
             <DialogTitle className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center"><Megaphone className="w-5 h-5 text-primary" /></div>
-              New Notice
+              {editing ? "Fix Notice" : "New Notice"}
             </DialogTitle>
-            <DialogDescription>Parents and staff see it in the app. Publishing sends it straight away.</DialogDescription>
+            <DialogDescription>{editing ? "This notice reached nobody. Check who it goes to, then publish it again." : "Parents, pupils and staff see it in the app. Publishing sends it straight away."}</DialogDescription>
           </DialogHeader>
           <div className="space-y-4 mt-4">
             <div className="grid grid-cols-3 gap-4">
@@ -461,6 +515,14 @@ export default function MessagesManagement({ sub_modules = [] }: MessagesManagem
                 })}
               </div>
             )}
+            <div className="space-y-2">
+              <Label className="text-sm font-medium text-gray-700">How It Goes</Label>
+              <Select value={draft.delivery} onValueChange={(v) => setDraft((d) => ({ ...d, delivery: v as Delivery }))}>
+                <SelectTrigger className="h-11 border-gray-200 focus:border-primary"><SelectValue /></SelectTrigger>
+                <SelectContent>{DELIVERY.map((d) => <SelectItem key={d.value} value={d.value}>{d.label}</SelectItem>)}</SelectContent>
+              </Select>
+              <p className="text-xs text-gray-500">Every notice is in the Notices inbox of parents and pupils with the app. SMS and WhatsApp use the school's templates and go in test mode until the school's accounts are set up.</p>
+            </div>
             <label className="flex items-center gap-2 text-sm text-gray-700">
               <Checkbox checked={draft.needs_ack} onCheckedChange={(v) => setDraft((d) => ({ ...d, needs_ack: v === true }))} />
               Ask readers to acknowledge it

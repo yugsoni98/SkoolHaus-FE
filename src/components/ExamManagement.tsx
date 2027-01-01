@@ -15,14 +15,14 @@ import { toast } from "sonner@2.0.3";
 import {
   listPlans, getExamPlan, createExamPlan, planSheets, openSheet, saveMarks, submitSheet, approveSheet, reopenSheet,
   compute, results, setRemark, publishResults, unpublishResults, downloadReportCard, downloadBoardExport, studentHpc, saveHpc,
-  downloadSheet, uploadSheet, listScales, type Scale, type BestOf,
+  downloadSheet, uploadSheet, listScales, setPlanEnd, readiness, type Scale, type BestOf, type SectionReadiness,
   type ExamPlan, type Component, type Sheet, type SheetRow, type StudentResult, type HpcEntry, type HpcGoal, type HpcLevel,
 } from "../lib/api/exams";
 import { activeYear, listClasses, listSubjects, getPlan, text, type SchoolClass, type Year, type Subject } from "../lib/api/academic";
 import { listStudents, type StudentRow } from "../lib/api/people";
 import { errorMessage, ApiError } from "../lib/api/client";
 import { canDo } from "../lib/api/session";
-import { SupplementaryPanel, ScalesPanel } from "./ExamExtras";
+import { SupplementaryPanel, ScalesPanel, ExamRulesPanel } from "./ExamExtras";
 
 interface ExamManagementProps {
   sub_modules?: { id: number; name: string }[];
@@ -117,7 +117,10 @@ export default function ExamManagement({ sub_modules = [] }: ExamManagementProps
 
   // New plan
   const [planOpen, setPlanOpen] = useState(false);
-  const [draft, setDraft] = useState<{ class_id: string; name: string; pass: string; each: boolean; scale_id?: string; supp?: string; best?: { of: string[]; count: string; weight: string }[]; components: Omit<Component, "id">[] }>({ class_id: "", name: "", pass: "33", each: false, components: PRESETS.cbse_middle.components });
+  const [draft, setDraft] = useState<{ class_id: string; name: string; pass: string; each: boolean; scale_id?: string; supp?: string; ends_on?: string; best?: { of: string[]; count: string; weight: string }[]; components: Omit<Component, "id">[] }>({ class_id: "", name: "", pass: "33", each: false, components: PRESETS.cbse_middle.components });
+  // each section's readiness to publish, and the plan's last day
+  const [ready, setReady] = useState<SectionReadiness[]>([]);
+  const [endsOn, setEndsOn] = useState("");
   const [scales, setScales] = useState<Scale[]>([]);
   const [upload, setUpload] = useState<{ file: File; rows: number; errors: { row: number; problem: string }[] } | null>(null);
   const canEnterSupp = canDo("exams.marks.approve");
@@ -160,6 +163,7 @@ export default function ExamManagement({ sub_modules = [] }: ExamManagementProps
       try {
         const p = await getExamPlan(planId);
         setPlan(p);
+        setEndsOn(p.ends_on || "");
         setComponentId((c) => (p.components.some((x) => x.id === c) ? c : p.components[0]?.id || ""));
         const cp = await getPlan(p.class_id);
         const subs = cp.lines.map((l) => l.subject_id);
@@ -198,6 +202,8 @@ export default function ExamManagement({ sub_modules = [] }: ExamManagementProps
       const [r, kids] = await Promise.all([results(planId, sectionId || undefined), sectionId ? listStudents({ section_id: sectionId }) : Promise.resolve([])]);
       setRows(r);
       setNames((n) => ({ ...n, ...Object.fromEntries(kids.map((k) => [k.id, k])) }));
+      const rd = await readiness(planId).catch(() => null);
+      setReady(rd ? rd.sections : []);
     } catch (e) {
       toast.error(errorMessage(e, "Failed to load results"));
     }
@@ -300,13 +306,27 @@ export default function ExamManagement({ sub_modules = [] }: ExamManagementProps
     await loadResults();
   });
 
-  const runPublish = () => run(async () => {
+  const runPublish = (only?: string) => run(async () => {
     if (!planId) return;
-    const r = await publishResults(planId);
-    toast.success(`${r.published} results published; parents can now see the report cards`);
-    setPlan(await getExamPlan(planId));
-    await loadResults();
+    try {
+      const r = await publishResults(planId, only ? [only] : undefined);
+      toast.success(`${r.published} results published; families can now see the report cards`);
+    } catch (e) {
+      // publishing every section is all or nothing: say which sections aren't ready
+      const short = e instanceof ApiError ? (e.details.sections as SectionReadiness[] | undefined) : undefined;
+      if (!short?.length) throw e;
+      const what = short.map((x) => `${planClass ? className(planClass) : ""} ${x.name}: ${[x.not_worked_out ? `${x.not_worked_out} not worked out` : "", x.incomplete ? `${x.incomplete} incomplete` : ""].filter(Boolean).join(", ")}`.trim());
+      throw new Error(`Nothing was published. Not ready yet: ${what.join("; ")}. Finish those, or publish one section at a time.`);
+    } finally {
+      setPlan(await getExamPlan(planId));
+      await loadResults();
+    }
   });
+
+  const saveEnd = () => run(async () => {
+    if (!planId) return;
+    setPlan(await setPlanEnd(planId, endsOn || null));
+  }, "Last day of the exams saved; results follow the pupils in each section that day");
 
   const runUnpublish = () => run(async () => {
     if (!planId || unpublishWhy.trim().length < 3) throw new Error("Give a reason to unpublish the results");
@@ -342,6 +362,7 @@ export default function ExamManagement({ sub_modules = [] }: ExamManagementProps
       scale_id: draft.scale_id || null,
       supplementary_max: Math.min(Math.max(parseInt(draft.supp || "1", 10) || 0, 0), 5),
       best_of: best,
+      ends_on: draft.ends_on || null,
       components: draft.components.map((c) => ({ ...c, code: c.code.trim().toUpperCase(), max_marks: Number(c.max_marks), weight: Number(c.weight) })),
     });
     setPlans(await listPlans(year.id));
@@ -386,6 +407,11 @@ export default function ExamManagement({ sub_modules = [] }: ExamManagementProps
   );
 
   const passCount = rows.filter((r) => r.result === "pass").length;
+  const shown = new Set(plan?.published_sections || []);
+  const sectionShown = !!plan?.published && (sectionId ? shown.has(sectionId) : !!plan?.published);
+  const sectionReady = !!ready.find((x) => x.section_id === sectionId)?.ready;
+  const allShown = !!plan?.published && (ready.length ? ready.every((x) => x.published) : true);
+  const shownNames = sections.filter((x) => shown.has(x.id)).map((x) => `${planClass ? className(planClass) : ""} ${x.name}`.trim()).join(", ");
   const studentName = (id: string) => names[id]?.name || "Student";
 
   return (
@@ -542,11 +568,14 @@ export default function ExamManagement({ sub_modules = [] }: ExamManagementProps
                 <SelectContent>{sections.map((s) => <SelectItem key={s.id} value={s.id}>{planClass ? className(planClass) : ""} {s.name}</SelectItem>)}</SelectContent>
               </Select>
               <div className="flex flex-wrap gap-2">
-                <Button variant="outline" disabled={busy || !!plan?.published} onClick={runCompute} title={plan?.published ? "Unpublish the results first to work them out again" : undefined} className="flex items-center gap-2 border-gray-200 hover:border-primary hover:text-primary"><Calculator className="w-4 h-4" />{computeProgress !== null ? `Working... ${computeProgress}%` : "Work Out Results"}</Button>
+                <Button variant="outline" disabled={busy || sectionShown} onClick={runCompute} title={sectionShown ? "Unpublish the results first to work them out again" : undefined} className="flex items-center gap-2 border-gray-200 hover:border-primary hover:text-primary"><Calculator className="w-4 h-4" />{computeProgress !== null ? `Working... ${computeProgress}%` : "Work Out Results"}</Button>
                 <Button variant="outline" disabled={busy || !planId} onClick={() => run(() => downloadBoardExport(planId, "cbse"))} className="flex items-center gap-2 border-gray-200 hover:border-primary hover:text-primary"><Download className="w-4 h-4" />Board CSV</Button>
                 <Button variant="outline" disabled={busy || !planId} onClick={() => run(() => downloadBoardExport(planId, "cbse", "xlsx"))} className="flex items-center gap-2 border-gray-200 hover:border-primary hover:text-primary"><Download className="w-4 h-4" />Board Excel</Button>
-                {canManage && !plan?.published && (
-                  <Button disabled={busy || !rows.length || rows.some((r) => r.result === "incomplete")} onClick={runPublish} className="flex items-center gap-2 bg-primary hover:bg-primary/90"><Send className="w-4 h-4" />Publish Results</Button>
+                {canManage && sectionId && !sectionShown && ready.length > 1 && (
+                  <Button variant="outline" disabled={busy || !sectionReady} onClick={() => runPublish(sectionId)} title={sectionReady ? "Publish this section now, the others later" : "This section's results aren't all worked out and complete"} className="flex items-center gap-2 border-gray-200 hover:border-primary hover:text-primary"><Send className="w-4 h-4" />Publish This Section</Button>
+                )}
+                {canManage && !allShown && (
+                  <Button disabled={busy || !rows.length} onClick={() => runPublish()} className="flex items-center gap-2 bg-primary hover:bg-primary/90"><Send className="w-4 h-4" />{plan?.published ? "Publish the Rest" : "Publish Results"}</Button>
                 )}
                 {canPublish && plan?.published && (
                   <Button variant="outline" disabled={busy} onClick={() => setUnpublishOpen(true)} className="flex items-center gap-2 border-gray-200 hover:border-amber-500 hover:text-amber-700"><RotateCcw className="w-4 h-4" />Unpublish</Button>
@@ -555,7 +584,12 @@ export default function ExamManagement({ sub_modules = [] }: ExamManagementProps
             </div>
             {plan?.published && (
               <div className="bg-amber-50 border border-amber-200 text-amber-800 rounded-xl p-4 mb-6 text-sm">
-                These results are published and families can see them. To correct marks or work the results out again, unpublish them first; families stop seeing them until you publish again.
+                {allShown ? "These results are published and families can see them." : `Published for ${shownNames || "some sections"}; the other sections can still be worked out and published.`} To correct published marks or work them out again, unpublish them first; families stop seeing them until you publish again.
+              </div>
+            )}
+            {!allShown && ready.some((x) => !x.published && !x.ready && x.pupils) && (
+              <div className="bg-slate-50 border border-slate-200 text-slate-700 rounded-xl p-4 mb-6 text-sm">
+                Publishing every section waits until each is ready: {ready.filter((x) => !x.published && !x.ready && x.pupils).map((x) => `${planClass ? className(planClass) : ""} ${x.name} (${[x.not_worked_out ? `${x.not_worked_out} not worked out` : "", x.incomplete ? `${x.incomplete} incomplete` : ""].filter(Boolean).join(", ")})`.trim()).join("; ")}.
               </div>
             )}
             <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-x-auto">
@@ -579,9 +613,11 @@ export default function ExamManagement({ sub_modules = [] }: ExamManagementProps
                       {r.subjects.map((s) => (
                         <TableCell key={s.subject} className="whitespace-nowrap">
                           {s.exempt ? <span className="text-xs font-medium text-gray-500">Exempt</span> : s.percent !== null ? (
-                            <div>
-                              <span className={`font-semibold ${s.passed === false ? "text-red-600" : "text-gray-900"}`}>{s.grade}</span>
+                            <div className={s.left_out ? "opacity-50" : ""} title={s.left_out ? "Not counted: outside the best five" : s.grace ? `Passed with ${s.grace} grace marks` : undefined}>
+                              <span className={`font-semibold ${s.passed === false && !s.left_out ? "text-red-600" : "text-gray-900"}`}>{s.grade}</span>
                               <span className="text-xs text-gray-500 ml-1">{Number(s.percent).toFixed(0)}%</span>
+                              {!!s.grace && <span className="text-xs text-emerald-700 ml-1">+{s.grace} grace</span>}
+                              {s.left_out && <span className="text-xs text-gray-500 ml-1">not counted</span>}
                             </div>
                           ) : <span className="text-xs text-gray-400">Missing</span>}
                         </TableCell>
@@ -682,6 +718,16 @@ export default function ExamManagement({ sub_modules = [] }: ExamManagementProps
                     </div>
                     <Badge className={`border font-medium ${plan.published ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-slate-50 text-slate-700 border-slate-200"}`}>{plan.published ? "Results published" : "Not published"}</Badge>
                   </div>
+                  <div className="flex flex-col sm:flex-row sm:items-end gap-3 mb-4">
+                    <div className="space-y-2">
+                      <Label className="text-sm font-medium text-gray-700">Exams End On</Label>
+                      <Input type="date" value={endsOn} disabled={!canManage || !!plan.published} min={year?.start_date} max={year?.end_date} onChange={(e) => setEndsOn(e.target.value)} className="h-11 sm:w-48 border-gray-200 focus:border-primary" />
+                    </div>
+                    {canManage && !plan.published && (endsOn || "") !== (plan.ends_on || "") && (
+                      <Button variant="outline" disabled={busy} onClick={saveEnd} className="flex items-center gap-2 border-gray-200 hover:border-primary hover:text-primary"><Save className="w-4 h-4" />Save</Button>
+                    )}
+                    <p className="text-xs text-gray-500 sm:pb-3">Pupils in each section on this day get results, and report-card attendance counts to it. Left empty, the last term's end.</p>
+                  </div>
                   <Table>
                     <TableHeader>
                       <TableRow className="border-b border-gray-100 bg-gray-50/50">
@@ -705,6 +751,7 @@ export default function ExamManagement({ sub_modules = [] }: ExamManagementProps
                 </CardContent>
               </Card>
             )}
+            <ExamRulesPanel canChange={canDo("exams.plan.manage")} />
           </TabsContent>
         </Tabs>
       )}
@@ -761,6 +808,11 @@ export default function ExamManagement({ sub_modules = [] }: ExamManagementProps
                   <SelectContent>{["0", "1", "2", "3", "4", "5"].map((n) => <SelectItem key={n} value={n}>{n === "0" ? "No supplementary" : `${n} subject${n === "1" ? "" : "s"}`}</SelectItem>)}</SelectContent>
                 </Select>
               </div>
+            </div>
+            <div className="space-y-2">
+              <Label className="text-sm font-medium text-gray-700">Exams End On</Label>
+              <Input type="date" value={draft.ends_on || ""} min={year?.start_date} max={year?.end_date} onChange={(e) => setDraft((d) => ({ ...d, ends_on: e.target.value }))} className="h-11 border-gray-200 focus:border-primary" />
+              <p className="text-xs text-gray-500">Optional. Pupils who leave after this day still get their results.</p>
             </div>
             <label className="flex items-center gap-2 text-sm text-gray-700">
               <Checkbox checked={draft.each} onCheckedChange={(v) => setDraft((d) => ({ ...d, each: v === true }))} />
