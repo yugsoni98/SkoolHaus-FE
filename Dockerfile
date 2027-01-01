@@ -17,7 +17,9 @@ ENV VITE_API_BASE_URL=$VITE_API_BASE_URL
 RUN npx vite build
 
 FROM nginx:1.27-alpine
-ENV API_UPSTREAM=api:8000
+# REAL_IP_FROM: a load balancer in front whose X-Forwarded-For is believed (none by
+# default). CSP_EXTRA_CONNECT: another API address, if VITE_API_BASE_URL points elsewhere.
+ENV API_UPSTREAM=api:8000 REAL_IP_FROM=127.0.0.1/32 CSP_EXTRA_CONNECT=""
 COPY docker/nginx.conf.template /etc/nginx/templates/default.conf.template
 COPY --from=build /app/build /usr/share/nginx/html
 EXPOSE 80
