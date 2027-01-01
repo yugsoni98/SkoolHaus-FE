@@ -169,14 +169,34 @@ export function udiseExport(yearId: string): Promise<{ rows: number; url: string
 
 // Punch machines ------------------------------------------------------------------------------
 
-export interface Device { id: string; school_id: string; serial: string; name: string; allowed_ip: string | null; active: boolean; last_seen: string | null }
+export interface Device {
+  id: string;
+  school_id: string;
+  serial: string;
+  name: string;
+  allowed_ip: string | null;
+  has_key: boolean;
+  /** false when the machine has neither a key nor a pinned address, so it is never heard */
+  can_be_heard: boolean;
+  active: boolean;
+  last_seen: string | null;
+  refused_at: string | null;
+  refused_ip: string | null;
+  refused_count: number;
+}
+/** Shown once, when a machine is added or given a new key: only its hash is kept. */
+export interface DeviceKey { key: string; push_path: string }
 export interface DeviceUser { id: string; pin: string; staff_id: string | null; student_id: string | null; name: string | null }
 
 export async function listDevices(): Promise<Device[]> {
   return items(await api.get("/attendance/devices", { school_id: school() }));
 }
 
-export function addDevice(body: { serial: string; name: string; allowed_ip?: string | null }): Promise<Device> {
+export function newDeviceKey(id: string): Promise<Device & DeviceKey> {
+  return api.post(`/attendance/devices/${id}/key`, {});
+}
+
+export function addDevice(body: { serial: string; name: string; allowed_ip?: string | null }): Promise<Device & DeviceKey> {
   return api.post("/attendance/devices", { school_id: school(), ...body });
 }
 

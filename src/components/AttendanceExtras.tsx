@@ -1,7 +1,7 @@
 /** Attendance pieces: punch machines, the UDISE+ days card, registers kept offline, and
  * printing. Same look as the Attendance screen. */
 import { useState, useEffect, useCallback } from "react";
-import { Fingerprint, Plus, Power, Link2, Trash2, Landmark, WifiOff, Send, Download, Printer } from "lucide-react";
+import { Fingerprint, Plus, Power, Link2, Trash2, Landmark, WifiOff, Send, Download, Printer, KeyRound, AlertTriangle } from "lucide-react";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import { Badge } from "./ui/badge";
@@ -10,7 +10,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Label } from "./ui/label";
 import { toast } from "sonner@2.0.3";
 import {
-  listDevices, addDevice, editDevice, deviceUsers, setDeviceUser, removeDeviceUser, fillUdiseDays, udiseExport,
+  listDevices, addDevice, editDevice, newDeviceKey, deviceUsers, setDeviceUser, removeDeviceUser, fillUdiseDays, udiseExport,
   queuedSheets, sendQueued, monthRegister, type Device, type DeviceUser,
 } from "../lib/api/attendance";
 import { listStaff, listStudents } from "../lib/api/people";
@@ -162,6 +162,7 @@ export function DevicesPanel() {
   const [people, setPeople] = useState<Person[]>([]);
   const [q, setQ] = useState("");
   const [busy, setBusy] = useState(false);
+  const [shownKey, setShownKey] = useState<{ name: string; url: string } | null>(null);
 
   const load = useCallback(() => {
     listDevices().then(setDevices).catch((e) => { setDevices([]); toast.error(errorMessage(e, "Failed to load machines")); });
@@ -182,9 +183,10 @@ export function DevicesPanel() {
   const add = async () => {
     setBusy(true);
     try {
-      await addDevice({ serial: form.serial.trim(), name: form.name.trim(), allowed_ip: form.ip.trim() || null });
+      const made = await addDevice({ serial: form.serial.trim(), name: form.name.trim(), allowed_ip: form.ip.trim() || null });
       toast.success("Machine added");
       setAddOpen(false);
+      setShownKey({ name: made.name, url: `${apiOrigin()}/api/v1/attendance/iclock/k/${made.key}` });
       setForm({ serial: "", name: "", ip: "" });
       load();
     } catch (e) {
@@ -197,6 +199,17 @@ export function DevicesPanel() {
   const toggle = async (d: Device) => {
     try {
       await editDevice(d.id, { active: !d.active });
+      load();
+    } catch (e) {
+      toast.error(errorMessage(e));
+    }
+  };
+
+  const rekey = async (d: Device) => {
+    if (d.has_key && !window.confirm(`Make a new key for ${d.name}? The old key stops working at once, so the machine needs the new server path.`)) return;
+    try {
+      const made = await newDeviceKey(d.id);
+      setShownKey({ name: made.name, url: `${apiOrigin()}/api/v1/attendance/iclock/k/${made.key}` });
       load();
     } catch (e) {
       toast.error(errorMessage(e));
@@ -234,7 +247,7 @@ export function DevicesPanel() {
         <div className="p-6 border-b border-gray-100 flex flex-col lg:flex-row gap-4 lg:items-center justify-between">
           <div>
             <h3 className="font-semibold text-gray-900">Punch machines</h3>
-            <p className="text-sm text-gray-500 mt-1">In each machine's network settings, set the server to <span className="font-mono">{apiOrigin()}/api/v1/attendance/iclock</span></p>
+            <p className="text-sm text-gray-500 mt-1">Each machine sends with its own key, shown when you add it. A machine that can't take a server path is heard only from the school's pinned address.</p>
           </div>
           <Button onClick={() => setAddOpen(true)} className="flex items-center gap-2 bg-primary hover:bg-primary/90"><Plus className="w-4 h-4" />Add Machine</Button>
         </div>
@@ -247,13 +260,25 @@ export function DevicesPanel() {
                     <div className="w-9 h-9 bg-blue-50 rounded-lg flex items-center justify-center"><Fingerprint className="w-5 h-5 text-blue-600" /></div>
                     <div>
                       <div className="font-medium text-gray-900">{d.name}</div>
-                      <div className="text-xs font-mono text-gray-500">{d.serial}{d.allowed_ip ? ` · only from ${d.allowed_ip}` : ""}</div>
+                      <div className="text-xs font-mono text-gray-500">{d.serial}{d.has_key ? " · has a key" : ""}{d.allowed_ip ? ` · from ${d.allowed_ip}` : ""}</div>
+                      {!d.can_be_heard && <div className="text-xs text-red-600 mt-1">Not heard until it has a key or a pinned address</div>}
+                      {d.refused_count > 0 && (
+                        <div className="text-xs text-amber-700 mt-1 flex items-center gap-1">
+                          <AlertTriangle className="w-3 h-3" />
+                          Refused {d.refused_count} {d.refused_count === 1 ? "call" : "calls"} without its key, last {when(d.refused_at)}{d.refused_ip ? ` from ${d.refused_ip}` : ""}
+                        </div>
+                      )}
                     </div>
                   </div>
                 </TableCell>
                 <TableCell className="text-sm text-gray-600">Last heard {when(d.last_seen)}</TableCell>
                 <TableCell><Badge className={`border font-medium ${d.active ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-slate-50 text-slate-700 border-slate-200"}`}>{d.active ? "On" : "Off"}</Badge></TableCell>
-                <TableCell className="text-right"><Button size="sm" variant="outline" onClick={() => toggle(d)} className="flex items-center gap-1 border-gray-200 hover:border-primary hover:text-primary"><Power className="w-3 h-3" />{d.active ? "Switch Off" : "Switch On"}</Button></TableCell>
+                <TableCell className="text-right">
+                  <div className="flex justify-end gap-2">
+                    <Button size="sm" variant="outline" onClick={() => rekey(d)} className="flex items-center gap-1 border-gray-200 hover:border-primary hover:text-primary"><KeyRound className="w-3 h-3" />{d.has_key ? "New Key" : "Make Key"}</Button>
+                    <Button size="sm" variant="outline" onClick={() => toggle(d)} className="flex items-center gap-1 border-gray-200 hover:border-primary hover:text-primary"><Power className="w-3 h-3" />{d.active ? "Switch Off" : "Switch On"}</Button>
+                  </div>
+                </TableCell>
               </TableRow>
             ))}
             {!devices.length && <TableRow><TableCell colSpan={4} className="text-center text-gray-500 py-12">No machine added yet</TableCell></TableRow>}
@@ -316,10 +341,27 @@ export function DevicesPanel() {
           <div className="space-y-4 mt-2">
             <div className="space-y-2"><Label className="text-sm font-medium text-gray-700">Serial number</Label><Input value={form.serial} onChange={(e) => setForm({ ...form, serial: e.target.value.replace(/[^A-Za-z0-9_-]/g, "") })} className="h-11 border-gray-200 font-mono" /></div>
             <div className="space-y-2"><Label className="text-sm font-medium text-gray-700">Name</Label><Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="For example, Main gate" className="h-11 border-gray-200" /></div>
-            <div className="space-y-2"><Label className="text-sm font-medium text-gray-700">Only accept from this IP address (optional)</Label><Input value={form.ip} onChange={(e) => setForm({ ...form, ip: e.target.value })} placeholder="The school's internet address" className="h-11 border-gray-200 font-mono" /></div>
+            <div className="space-y-2"><Label className="text-sm font-medium text-gray-700">School's fixed IP address (only if the machine can't take a server path)</Label><Input value={form.ip} onChange={(e) => setForm({ ...form, ip: e.target.value })} placeholder="The school's internet address" className="h-11 border-gray-200 font-mono" /></div>
             <div className="flex gap-3 pt-2">
               <Button variant="outline" className="flex-1 h-11 border-gray-200" onClick={() => setAddOpen(false)}>Cancel</Button>
               <Button className="flex-1 h-11 bg-primary hover:bg-primary/90" disabled={busy || form.serial.length < 4 || !form.name.trim()} onClick={add}>Add</Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!shownKey} onOpenChange={(o) => { if (!o) setShownKey(null); }}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Server path for {shownKey?.name}</DialogTitle>
+            <DialogDescription>Put this in the machine's cloud server settings. It holds the machine's own key, which is shown only now, so copy it before you close this.</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 mt-2">
+            <div className="p-3 rounded-xl bg-gray-50 border border-gray-200 font-mono text-xs break-all select-all">{shownKey?.url}</div>
+            <p className="text-xs text-gray-500">If the machine only takes an address and no path, it can't send the key. Pin the school's fixed IP address on it instead.</p>
+            <div className="flex gap-3">
+              <Button variant="outline" className="flex-1 h-11 border-gray-200" onClick={() => { if (shownKey) void navigator.clipboard?.writeText(shownKey.url).then(() => toast.success("Copied")).catch(() => {}); }}>Copy</Button>
+              <Button className="flex-1 h-11 bg-primary hover:bg-primary/90" onClick={() => setShownKey(null)}>Done</Button>
             </div>
           </div>
         </DialogContent>
