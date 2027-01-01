@@ -14,7 +14,7 @@ import { Label } from "./ui/label";
 import { toast } from "sonner@2.0.3";
 import {
   listPlans, getExamPlan, createExamPlan, planSheets, openSheet, saveMarks, submitSheet, approveSheet, reopenSheet,
-  compute, results, setRemark, publishResults, unpublishResults, downloadReportCard, downloadBoardExport, studentHpc, saveHpc,
+  compute, results, setRemark, publishResults, unpublishResults, downloadReportCard, downloadBoardExport, downloadSectionReportCards, studentHpc, saveHpc,
   downloadSheet, uploadSheet, listScales, setPlanEnd, readiness, type Scale, type BestOf, type SectionReadiness,
   type ExamPlan, type Component, type Sheet, type SheetRow, type StudentResult, type HpcEntry, type HpcGoal, type HpcLevel,
 } from "../lib/api/exams";
@@ -96,6 +96,7 @@ export default function ExamManagement({ sub_modules = [] }: ExamManagementProps
   const [sectionId, setSectionId] = useState("");
   const [busy, setBusy] = useState(false);
   const [computeProgress, setComputeProgress] = useState<number | null>(null);
+  const [jobProgress, setJobProgress] = useState<{ what: "cards" | "publish"; pct: number } | null>(null);
 
   // Marks entry
   const [componentId, setComponentId] = useState("");
@@ -309,7 +310,8 @@ export default function ExamManagement({ sub_modules = [] }: ExamManagementProps
   const runPublish = (only?: string) => run(async () => {
     if (!planId) return;
     try {
-      const r = await publishResults(planId, only ? [only] : undefined);
+      setJobProgress({ what: "publish", pct: 0 });
+      const r = await publishResults(planId, only ? [only] : undefined, (p) => setJobProgress({ what: "publish", pct: p }));
       toast.success(`${r.published} results published; families can now see the report cards`);
     } catch (e) {
       // publishing every section is all or nothing: say which sections aren't ready
@@ -318,6 +320,7 @@ export default function ExamManagement({ sub_modules = [] }: ExamManagementProps
       const what = short.map((x) => `${planClass ? className(planClass) : ""} ${x.name}: ${[x.not_worked_out ? `${x.not_worked_out} not worked out` : "", x.incomplete ? `${x.incomplete} incomplete` : ""].filter(Boolean).join(", ")}`.trim());
       throw new Error(`Nothing was published. Not ready yet: ${what.join("; ")}. Finish those, or publish one section at a time.`);
     } finally {
+      setJobProgress(null);
       setPlan(await getExamPlan(planId));
       await loadResults();
     }
@@ -571,11 +574,16 @@ export default function ExamManagement({ sub_modules = [] }: ExamManagementProps
                 <Button variant="outline" disabled={busy || sectionShown} onClick={runCompute} title={sectionShown ? "Unpublish the results first to work them out again" : undefined} className="flex items-center gap-2 border-gray-200 hover:border-primary hover:text-primary"><Calculator className="w-4 h-4" />{computeProgress !== null ? `Working... ${computeProgress}%` : "Work Out Results"}</Button>
                 <Button variant="outline" disabled={busy || !planId} onClick={() => run(() => downloadBoardExport(planId, "cbse"))} className="flex items-center gap-2 border-gray-200 hover:border-primary hover:text-primary"><Download className="w-4 h-4" />Board CSV</Button>
                 <Button variant="outline" disabled={busy || !planId} onClick={() => run(() => downloadBoardExport(planId, "cbse", "xlsx"))} className="flex items-center gap-2 border-gray-200 hover:border-primary hover:text-primary"><Download className="w-4 h-4" />Board Excel</Button>
+                <Button variant="outline" disabled={busy || !planId || !sectionId || !rows.length} onClick={() => run(async () => {
+                  setJobProgress({ what: "cards", pct: 0 });
+                  const r = await downloadSectionReportCards(planId, sectionId, (p) => setJobProgress({ what: "cards", pct: p })).finally(() => setJobProgress(null));
+                  toast.success(`${r.cards} report cards downloaded as one zip`);
+                })} title="Every report card of this section, a PDF per student, in one zip" className="flex items-center gap-2 border-gray-200 hover:border-primary hover:text-primary"><FileText className="w-4 h-4" />{jobProgress?.what === "cards" ? `Working... ${jobProgress.pct}%` : "All Report Cards"}</Button>
                 {canManage && sectionId && !sectionShown && ready.length > 1 && (
                   <Button variant="outline" disabled={busy || !sectionReady} onClick={() => runPublish(sectionId)} title={sectionReady ? "Publish this section now, the others later" : "This section's results aren't all worked out and complete"} className="flex items-center gap-2 border-gray-200 hover:border-primary hover:text-primary"><Send className="w-4 h-4" />Publish This Section</Button>
                 )}
                 {canManage && !allShown && (
-                  <Button disabled={busy || !rows.length} onClick={() => runPublish()} className="flex items-center gap-2 bg-primary hover:bg-primary/90"><Send className="w-4 h-4" />{plan?.published ? "Publish the Rest" : "Publish Results"}</Button>
+                  <Button disabled={busy || !rows.length} onClick={() => runPublish()} className="flex items-center gap-2 bg-primary hover:bg-primary/90"><Send className="w-4 h-4" />{jobProgress?.what === "publish" ? `Publishing... ${jobProgress.pct}%` : plan?.published ? "Publish the Rest" : "Publish Results"}</Button>
                 )}
                 {canPublish && plan?.published && (
                   <Button variant="outline" disabled={busy} onClick={() => setUnpublishOpen(true)} className="flex items-center gap-2 border-gray-200 hover:border-amber-500 hover:text-amber-700"><RotateCcw className="w-4 h-4" />Unpublish</Button>

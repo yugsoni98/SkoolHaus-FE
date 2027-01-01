@@ -146,8 +146,12 @@ export function generate(id: string, onProgress?: OnProgress): Promise<GenerateR
   return runInBackground(() => api.post<Accepted<GenerateResult>>(`/timetable/timetables/${id}/generate`, undefined, { query: { background: true } }), onProgress);
 }
 
-export function publish(id: string): Promise<{ id: string; status: string }> {
-  return api.post(`/timetable/timetables/${id}/publish`);
+/** Checks every period for clashes and publishes, in the background. */
+export function publish(id: string, onProgress?: OnProgress): Promise<{ id: string; status: string }> {
+  return runInBackground(
+    () => api.post<Accepted<{ id: string; status: string }>>(`/timetable/timetables/${id}/publish`, undefined, { query: { background: true } }),
+    onProgress,
+  );
 }
 
 /** One thing that stops a timetable being published. */

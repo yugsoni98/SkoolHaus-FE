@@ -1,6 +1,6 @@
 /** Fees: heads, structures, invoices, payments, concessions and reports. Amounts are in paise. */
 import { api, getSchoolId, listAll } from "./client";
-import { type Accepted, type OnProgress, runInBackground } from "./jobs";
+import { type Accepted, type OnProgress, fileInBackground, runInBackground } from "./jobs";
 
 export type HeadKind = "tuition" | "admission" | "development" | "transport" | "exam" | "activity" | "hostel" | "other";
 
@@ -303,9 +303,12 @@ export function decideConcession(id: string, approve: boolean, note?: string | n
 
 export type ReportKind = "day-book" | "collection" | "defaulters";
 
-async function reportText(kind: ReportKind, q: Record<string, string | number | undefined>): Promise<string> {
-  const res = await api.get<Response>(`/fees/reports/${kind}`, { school_id: school(), ...q }, { raw: true });
-  return (await res.text()).replace(/^\ufeff/, "");
+/** A report's CSV, made in the background for a large school. */
+async function reportText(kind: ReportKind | "rte-claim", q: Record<string, string | number | undefined>): Promise<string> {
+  const { blob } = await fileInBackground(
+    () => api.get<Accepted<{ summary: Record<string, unknown>; file_name?: string }>>(`/fees/reports/${kind}`, { ...(kind === "rte-claim" ? {} : { school_id: school() }), ...q, background: true }),
+  );
+  return (await blob.text()).replace(/^\ufeff/, "");
 }
 
 /** Rows of a CSV, quoted fields allowed. */
@@ -480,8 +483,7 @@ export function carryForward(fromYearId: string, toYearId: string, dryRun: boole
 }
 
 export async function rteClaim(yearId: string): Promise<{ header: string[]; rows: string[][]; csv: string }> {
-  const res = await api.get<Response>("/fees/reports/rte-claim", { year_id: yearId }, { raw: true });
-  const csv = (await res.text()).replace(/^\ufeff/, "");
+  const csv = await reportText("rte-claim", { year_id: yearId });
   const [header = [], ...rows] = parseCsv(csv);
   return { header, rows, csv };
 }

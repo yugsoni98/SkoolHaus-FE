@@ -60,6 +60,7 @@
             "test:e2e": "playwright test",
             "test:emulated": "vite build --ssr e2e/emulated/entry.tsx --outDir e2e/emulated/out && node e2e/emulated/run.mjs",
             "test:existing-pupil": "vite build --ssr e2e/emulated/existing-pupil.tsx --outDir e2e/emulated/out-pupil && node e2e/emulated/check-existing-pupil.mjs",
-            "check:offline": "node e2e/checks/offline-queue.mjs"
+            "check:offline": "node e2e/checks/offline-queue.mjs",
+            "check:jobs": "node e2e/checks/background-jobs.mjs"
       }
 }

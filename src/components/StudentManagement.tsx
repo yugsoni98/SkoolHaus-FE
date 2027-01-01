@@ -282,7 +282,7 @@ export default function StudentManagement({ onBack }: StudentManagementProps) {
       if (!year) return fail('Set up an active academic year first');
       const body: string | Blob = /\.xlsx$/i.test(file.name) ? file : await file.text();
       setUploadProgress(40);
-      const checked = await importStudents(year.id, body, true);
+      const checked = await importStudents(year.id, body, true, (p) => setUploadProgress(40 + Math.round(p * 0.3)));
       if (checked.error_count > 0) {
         const lines = (checked.errors as any[]).slice(0, 3).map((e) => {
           const where = e?.line ? `Line ${e.line}: ` : '';
@@ -294,7 +294,7 @@ export default function StudentManagement({ onBack }: StudentManagementProps) {
       }
       setUploadProgress(70);
       setImportCounts({ add: checked.to_add ?? checked.valid_rows, update: checked.to_update ?? 0, flags: 0 });
-      const saved = await importStudents(year.id, body, false);
+      const saved = await importStudents(year.id, body, false, (p) => setUploadProgress(70 + Math.round(p * 0.3)));
       setUploadProgress(100);
       setImportCounts({ add: saved.added ?? saved.saved, update: saved.updated ?? 0, flags: saved.flags ?? 0 });
       setUploadStep(3);

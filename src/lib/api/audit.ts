@@ -1,7 +1,7 @@
 /** The audit log: who did what, when and to which record, with search, paging and a CSV
  * download. People who read it for some schools only see those schools' rows. */
 import { api, listAll } from "./client";
-import { downloadFrom } from "./people";
+import { type Accepted, type OnProgress, downloadInBackground } from "./jobs";
 
 export interface AuditEvent {
   id: string;
@@ -58,8 +58,13 @@ export function listAuditEvents(f: AuditFilters, cursor?: string | null, limit =
   return api.get("/audit/events", { ...auditQuery(f), limit, ...(cursor ? { cursor } : {}) });
 }
 
-export function downloadAuditCsv(f: AuditFilters): Promise<void> {
-  return downloadFrom("/audit/events/export", { ...auditQuery(f), format: "csv" }, "audit-log.csv");
+/** The rows the filters find as CSV, made in the background (up to 50,000 rows). */
+export async function downloadAuditCsv(f: AuditFilters, onProgress?: OnProgress): Promise<{ rows: number; cut_at_limit: boolean }> {
+  return downloadInBackground(
+    () => api.get<Accepted<{ rows: number; cut_at_limit: boolean }>>("/audit/events/export", { ...auditQuery(f), format: "csv", background: true }),
+    "audit-log.csv",
+    onProgress,
+  );
 }
 
 export interface SchoolName { id: string; name: Record<string, string>; code: string }

@@ -1,5 +1,6 @@
 /** Attendance: the daily register, leave, shortage and staff days. */
 import { api, getSchoolId } from "./client";
+import { type Accepted, type OnProgress, downloadInBackground, fileInBackground, runInBackground } from "./jobs";
 import * as queue from "./offlineQueue";
 import type { KeyStore, QueuedSheet, ReviewSheet, SyncResult } from "./offlineQueue";
 import { signedInAccount } from "./session";
@@ -163,19 +164,31 @@ export async function sendQueued(): Promise<{ saved: number; conflicts: ReviewSh
 
 // The month register --------------------------------------------------------------------------
 
-export async function monthRegister(sectionId: string, month: string, format: "xlsx" | "csv"): Promise<Blob> {
-  const res = await api.get<Response>(`/attendance/sections/${sectionId}/register`, { month, format }, { raw: true });
-  return res.blob();
+/** The month's register as a file, made in the background. */
+export async function monthRegister(sectionId: string, month: string, format: "xlsx" | "csv", onProgress?: OnProgress): Promise<Blob> {
+  const { blob } = await fileInBackground(
+    () => api.get<Accepted<{ rows: number }>>(`/attendance/sections/${sectionId}/register`, { month, format, background: true }),
+    onProgress,
+  );
+  return blob;
 }
 
 // UDISE+ ------------------------------------------------------------------------------------
 
-export function fillUdiseDays(yearId: string): Promise<{ students: number }> {
-  return api.post(`/attendance/years/${yearId}/udise-days`);
+export function fillUdiseDays(yearId: string, onProgress?: OnProgress): Promise<{ students: number }> {
+  return runInBackground(
+    () => api.post<Accepted<{ students: number }>>(`/attendance/years/${yearId}/udise-days`, undefined, { query: { background: true } }),
+    onProgress,
+  );
 }
 
-export function udiseExport(yearId: string): Promise<{ rows: number; url: string; expires_in: number }> {
-  return api.post("/people/exports/udise", undefined, { query: { year_id: yearId } });
+/** The UDISE+ students file, made in the background and saved to this computer. */
+export function udiseExport(yearId: string, onProgress?: OnProgress): Promise<{ rows: number }> {
+  return downloadInBackground(
+    () => api.post<Accepted<{ rows: number }>>("/people/exports/udise", undefined, { query: { year_id: yearId, background: true } }),
+    "udise-students.csv",
+    onProgress,
+  );
 }
 
 // Punch machines ------------------------------------------------------------------------------
