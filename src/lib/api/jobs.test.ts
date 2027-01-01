@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "./client";
-import { followJob, runInBackground, type Job } from "./jobs";
+import { followJob, jobFile, runInBackground, type Job } from "./jobs";
 
 const job = (over: Partial<Job>): Job => ({
   id: "job-1",
@@ -54,5 +54,13 @@ describe("following background work", () => {
     const out = followJob(async () => ({ job: job({}) }), undefined, { queuedLimitMs: 5_000 }).catch((e) => e);
     await vi.runAllTimersAsync();
     expect(((await out) as ApiError).code).toBe("job.not_started");
+  });
+});
+
+describe("a job's file", () => {
+  it("says when the file was cleared away after its keeping time", async () => {
+    const err = (await jobFile(job({ status: "done", file_expired: true })).catch((e) => e)) as ApiError;
+    expect(err).toBeInstanceOf(ApiError);
+    expect(err.code).toBe("file.expired");
   });
 });
