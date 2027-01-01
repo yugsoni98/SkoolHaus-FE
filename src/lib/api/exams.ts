@@ -25,6 +25,10 @@ export interface ExamPlan {
   supplementary_max: number;
   best_of: { of: string[]; count: number; weight: number }[];
   published: boolean;
+  /** Sections whose results families see; all of them once fully published. */
+  published_sections?: string[];
+  /** The last day these exams cover; pupils in a section that day get its results. */
+  ends_on?: string | null;
   components: Component[];
 }
 
@@ -72,6 +76,10 @@ export interface SubjectResult {
   missing: string[];
   /** Exempt in every component: left out of the average and the failure count. */
   exempt?: boolean;
+  /** Outside the best five (CBSE best of five): not counted. */
+  left_out?: boolean;
+  /** Grace marks that made this subject a pass. */
+  grace?: number;
   supplementary?: { percent: string; passed: boolean; absent: boolean };
 }
 
@@ -84,6 +92,8 @@ export interface StudentResult {
   missing: string[];
   published: boolean;
   subjects: SubjectResult[];
+  grace?: Record<string, number>;
+  left_out?: string[];
 }
 
 export type HpcGoal = "health_wellbeing" | "effective_communicator" | "involved_learner";
@@ -115,8 +125,49 @@ export function getExamPlan(id: string): Promise<ExamPlan> {
 
 export type BestOf = { of: string[]; count: number; weight: number };
 
-export function createExamPlan(body: { year_id: string; class_id: string; name: string; pass_percent?: number; pass_each_kind?: boolean; scale_id?: string | null; supplementary_max?: number; best_of?: BestOf[]; components: Omit<Component, "id">[] }): Promise<ExamPlan> {
+export function createExamPlan(body: { year_id: string; class_id: string; name: string; pass_percent?: number; pass_each_kind?: boolean; scale_id?: string | null; supplementary_max?: number; best_of?: BestOf[]; components: Omit<Component, "id">[]; ends_on?: string | null }): Promise<ExamPlan> {
   return api.post("/exams/plans", body);
+}
+
+/** Sets the last day the plan's exams cover (not while results are published). */
+export function setPlanEnd(planId: string, endsOn: string | null): Promise<ExamPlan> {
+  return api.patch(`/exams/plans/${planId}`, { ends_on: endsOn });
+}
+
+/** The school's own exam rules, each off until switched on. */
+export interface ExamSettings {
+  school_id?: string;
+  best_of_five: boolean;
+  best_of_five_grades: string[];
+  best_of_five_languages: number;
+  grace_marks: boolean;
+  grace_max_marks: number;
+  grace_max_subjects: number;
+  results_notice: boolean;
+  results_by_sms_whatsapp: boolean;
+}
+
+export function getExamSettings(schoolId: string): Promise<ExamSettings> {
+  return api.get("/exams/settings", { school_id: schoolId });
+}
+
+export function saveExamSettings(schoolId: string, body: Partial<ExamSettings>): Promise<ExamSettings> {
+  return api.put("/exams/settings", { ...body, school_id: schoolId });
+}
+
+export interface SectionReadiness {
+  section_id: string;
+  name: string;
+  pupils: number;
+  not_worked_out: number;
+  incomplete: number;
+  ready: boolean;
+  published: boolean;
+}
+
+/** Each section: pupils due a result, how many aren't ready, and whether it's published. */
+export function readiness(planId: string): Promise<{ ends_on: string; sections: SectionReadiness[] }> {
+  return api.get(`/exams/plans/${planId}/readiness`);
 }
 
 export async function planSheets(planId: string): Promise<SheetRow[]> {
@@ -159,8 +210,10 @@ export function setRemark(planId: string, studentId: string, remark: string | nu
   return api.put(`/exams/plans/${planId}/students/${studentId}/remark`, { remark });
 }
 
-export function publishResults(planId: string): Promise<{ published: number }> {
-  return api.post(`/exams/plans/${planId}/publish`);
+/** Every section at once (refused, with what's missing, unless all are ready), or only
+ * the sections given, the rest later. */
+export function publishResults(planId: string, sectionIds?: string[]): Promise<{ published: number }> {
+  return api.post(`/exams/plans/${planId}/publish`, sectionIds && sectionIds.length ? { section_ids: sectionIds } : undefined);
 }
 
 /** Takes published results back from families, so marks can be corrected. */

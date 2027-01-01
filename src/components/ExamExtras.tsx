@@ -1,6 +1,7 @@
-/** Two Exams & Results tabs: supplementary exams, and the school's grade scales. */
+/** Parts of Exams & Results: supplementary exams, the school's grade scales, and the
+ * school's own exam rules (best of five, grace marks, telling families about results). */
 import { useState, useEffect, useCallback } from "react";
-import { Award, Plus, Trash2, Save, Pencil } from "lucide-react";
+import { Award, Plus, Trash2, Save, Pencil, Settings2 } from "lucide-react";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import { Badge } from "./ui/badge";
@@ -11,8 +12,11 @@ import { Label } from "./ui/label";
 import { toast } from "sonner@2.0.3";
 import {
   supplementaryList, putSupplementary, approveSupplementary, listScales, createScale, updateScale, deleteScale,
-  type SupplementaryRow, type Scale, type Band,
+  getExamSettings, saveExamSettings,
+  type SupplementaryRow, type Scale, type Band, type ExamSettings,
 } from "../lib/api/exams";
+import { Card, CardContent } from "./ui/card";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
 import { errorMessage, ApiError } from "../lib/api/client";
 import { getSchoolId } from "../lib/api/client";
 import { DataLoader } from "./LoadingScreen";
@@ -265,5 +269,131 @@ export function ScalesPanel({ onChanged }: { onChanged: () => void }) {
         </DialogContent>
       </Dialog>
     </>
+  );
+}
+
+
+const BOARD_CLASSES = ["9", "10", "11", "12"];
+
+/** The school's own exam rules. Each is off until the school switches it on. */
+export function ExamRulesPanel({ canChange }: { canChange: boolean }) {
+  const [cfg, setCfg] = useState<ExamSettings | null>(null);
+  const [busy, setBusy] = useState(false);
+  const school = getSchoolId();
+
+  useEffect(() => {
+    if (!school) return;
+    getExamSettings(school).then(setCfg).catch((e) => toast.error(errorMessage(e, "Failed to load the exam rules")));
+  }, [school]);
+
+  if (!school) return null;
+  if (!cfg) return <DataLoader />;
+  const set = (patch: Partial<ExamSettings>) => setCfg((c) => (c ? { ...c, ...patch } : c));
+  const toggleGrade = (g: string) => set({ best_of_five_grades: cfg.best_of_five_grades.includes(g) ? cfg.best_of_five_grades.filter((x) => x !== g) : [...cfg.best_of_five_grades, g] });
+
+  const save = async () => {
+    setBusy(true);
+    try {
+      const { school_id: _omit, ...body } = cfg;
+      setCfg(await saveExamSettings(school, body));
+      toast.success("Exam rules saved; they count the next time results are worked out");
+    } catch (e) {
+      toast.error(errorMessage(e, "Exam rules not saved"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const num = (v: string, lo: number, hi: number) => Math.min(Math.max(parseInt(v || String(lo), 10) || lo, lo), hi);
+
+  return (
+    <Card className="border-gray-200 mt-6">
+      <CardContent className="p-6 space-y-5">
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center"><Settings2 className="w-5 h-5 text-primary" /></div>
+          <div>
+            <h3 className="font-semibold text-gray-900 text-lg">School Exam Rules</h3>
+            <p className="text-sm text-gray-600">For every exam plan in this school. Each rule is off until you switch it on.</p>
+          </div>
+        </div>
+
+        <div className="space-y-3">
+          <label className="flex items-center gap-2 text-sm font-medium text-gray-900">
+            <Checkbox disabled={!canChange} checked={cfg.best_of_five} onCheckedChange={(v) => set({ best_of_five: v === true })} />
+            CBSE best of five
+          </label>
+          <p className="text-xs text-gray-500 ml-6">With more than five subjects, the overall percentage and the result come from the best five. A subject left out doesn't count, passed or not.</p>
+          {cfg.best_of_five && (
+            <div className="ml-6 grid sm:grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <Label className="text-sm font-medium text-gray-700">For Classes</Label>
+                <div className="flex flex-wrap gap-2">
+                  {BOARD_CLASSES.map((g) => {
+                    const on = cfg.best_of_five_grades.includes(g);
+                    return (
+                      <button key={g} type="button" disabled={!canChange} onClick={() => toggleGrade(g)}
+                        className={`px-3 py-1.5 rounded-lg border text-sm transition-colors ${on ? "bg-primary text-white border-primary" : "bg-white text-gray-700 border-gray-200 hover:border-primary"}`}>
+                        Class {g}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+              <div className="space-y-2">
+                <Label className="text-sm font-medium text-gray-700">Languages Among the Five</Label>
+                <Select disabled={!canChange} value={String(cfg.best_of_five_languages)} onValueChange={(v) => set({ best_of_five_languages: Number(v) })}>
+                  <SelectTrigger className="h-11 border-gray-200 focus:border-primary"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="0">Any five subjects</SelectItem>
+                    <SelectItem value="1">At least one language</SelectItem>
+                    <SelectItem value="2">At least two languages</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+          )}
+        </div>
+
+        <div className="space-y-3">
+          <label className="flex items-center gap-2 text-sm font-medium text-gray-900">
+            <Checkbox disabled={!canChange} checked={cfg.grace_marks} onCheckedChange={(v) => set({ grace_marks: v === true })} />
+            Grace marks
+          </label>
+          <p className="text-xs text-gray-500 ml-6">A pupil just short of a pass gets the marks they need, only when it makes them pass. Grace shows on the result and the report card, and is recorded.</p>
+          {cfg.grace_marks && (
+            <div className="ml-6 grid sm:grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <Label className="text-sm font-medium text-gray-700">Up to (marks in all)</Label>
+                <Input disabled={!canChange} value={String(cfg.grace_max_marks)} onChange={(e) => set({ grace_max_marks: num(e.target.value, 1, 20) })} inputMode="numeric" className="h-11 border-gray-200 focus:border-primary font-mono" />
+              </div>
+              <div className="space-y-2">
+                <Label className="text-sm font-medium text-gray-700">In up to (subjects)</Label>
+                <Input disabled={!canChange} value={String(cfg.grace_max_subjects)} onChange={(e) => set({ grace_max_subjects: num(e.target.value, 1, 5) })} inputMode="numeric" className="h-11 border-gray-200 focus:border-primary font-mono" />
+              </div>
+            </div>
+          )}
+        </div>
+
+        <div className="space-y-3">
+          <label className="flex items-center gap-2 text-sm font-medium text-gray-900">
+            <Checkbox disabled={!canChange} checked={cfg.results_notice} onCheckedChange={(v) => set({ results_notice: v === true })} />
+            Tell families when results are published
+          </label>
+          <p className="text-xs text-gray-500 ml-6">Parents, and pupils with their own login, get a notice in the app's Notices with a push where the app is installed.</p>
+          {cfg.results_notice && (
+            <label className="ml-6 flex items-center gap-2 text-sm text-gray-700">
+              <Checkbox disabled={!canChange} checked={cfg.results_by_sms_whatsapp} onCheckedChange={(v) => set({ results_by_sms_whatsapp: v === true })} />
+              Also by SMS or WhatsApp for parents without the app (test mode until the school's accounts are set up)
+            </label>
+          )}
+        </div>
+
+        {canChange && (
+          <div className="flex justify-end">
+            <Button disabled={busy} onClick={save} className="flex items-center gap-2 bg-primary hover:bg-primary/90"><Save className="w-4 h-4" />Save Rules</Button>
+          </div>
+        )}
+      </CardContent>
+    </Card>
   );
 }
