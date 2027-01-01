@@ -191,6 +191,7 @@ function SchoolApp() {
         'admissions': 'admissions',
         'messages': 'messages',
         'compliance': 'compliance',
+        'audit': 'audit',
         'inbox': 'inbox',
         'my-day': 'my_day',
         'my-children': 'my_children',

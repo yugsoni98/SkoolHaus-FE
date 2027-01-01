@@ -196,7 +196,16 @@ if (WHO === "ops") {
   await settle();
   const log = text(doc.body);
   for (const a of ["Onboarded", "Paused", "Reopened"]) if (!log.includes(a)) note("ops log", `no "${a}" entry`);
-  console.log(`[ops] onboarded "${name}", switched a module, paused and reopened it`);
+  where = "ops sign-in activity";
+  const activity = [...doc.querySelectorAll("[role=tab]")].find((t) => text(t) === "Sign-in activity");
+  if (!activity) note(where, "no Sign-in activity tab");
+  else {
+    press(activity);
+    await until(() => /Sign-in activity outside the schools/.test(text(doc.body)), 10000, "the sign-in activity");
+    await settle();
+    if (BROKEN.test(text(doc.querySelector("[role=tabpanel]") || doc.body))) note(where, "shows an error");
+  }
+  console.log(`[ops] onboarded "${name}", switched a module, paused and reopened it, read the sign-in activity`);
   console.log(problems.length ? `[ops] ${problems.length} problems:\n  - ${problems.join("\n  - ")}` : `[ops] no problems found`);
   process.exit(problems.length ? 1 : 0);
 }
@@ -296,6 +305,20 @@ for (const label of labels) {
     press(t);
     await settle();
     checkScreen(where);
+    opened++;
+  }
+}
+// The audit log: an entry opens its detail drawer
+if (labels.includes("Audit Log")) {
+  where = "Audit Log > entry";
+  press([...doc.querySelectorAll("aside nav button")].find((b) => text(b) === "Audit Log"));
+  await settle();
+  const row = doc.querySelector("main tbody tr.cursor-pointer");
+  if (!row) note(where, "no entries to open");
+  else {
+    press(row);
+    await until(() => doc.querySelector("[role=dialog][aria-label='Audit entry']"), 5000, "the entry's details");
+    if (!/What changed/.test(text(doc.querySelector("[role=dialog][aria-label='Audit entry']")))) note(where, "the details don't show what changed");
     opened++;
   }
 }

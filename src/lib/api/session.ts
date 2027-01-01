@@ -123,6 +123,7 @@ const MODULES: Array<{
   { name: "attendance", read: "attendance.read", manage: "attendance.mark", needs: "attendance", noun: "Attendance" },
   { name: "messages", school: true, read: "comms.notice.read", manage: "comms.notice.publish", needs: "comms", noun: "Notice" },
   { name: "compliance", school: true, read: "people.export", manage: "people.privacy.manage", noun: "Compliance" },
+  { name: "audit", read: "audit.event.read", manage: null, noun: "Audit Log" },
   { name: "settings", read: "platform.setting.read", manage: "platform.setting.manage", noun: "Setting" },
 ];
 
