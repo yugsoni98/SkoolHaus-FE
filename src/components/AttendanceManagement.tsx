@@ -13,7 +13,7 @@ import { Avatar, AvatarFallback } from "./ui/avatar";
 import { Label } from "./ui/label";
 import { toast } from "sonner@2.0.3";
 import {
-  getSheet, saveSheet, listLeave, requestLeave, decideLeave, shortage, staffDays, markStaffDay, listStaffLeave,
+  getSheet, saveSheet, voidSheet, listLeave, requestLeave, decideLeave, shortage, staffDays, markStaffDay, listStaffLeave,
   decideStaffLeave, isoDay, attendanceSetup, queueSheet, isOffline, type Sheet, type Mark, type Leave, type StaffDay,
   type AttendanceSetup,
 } from "../lib/api/attendance";
@@ -109,6 +109,23 @@ export default function AttendanceManagement({ sub_modules = [] }: AttendanceMan
   const className = (c: SchoolClass) => text(c.name) || `Class ${c.grade_level}`;
 
   const periodNow = setup?.mode === "period" ? period : 0;
+
+  const [voidOpen, setVoidOpen] = useState(false);
+  const [voidWhy, setVoidWhy] = useState("");
+  const canVoid = canDo("attendance.edit_late");
+
+  const voidRegister = async () => {
+    if (!sheet || voidWhy.trim().length < 3) { toast.error("Give a reason to void the register"); return; }
+    try {
+      await voidSheet(sheet.section_id, { date: sheet.date, period: sheet.period as number, reason: voidWhy.trim() });
+      toast.success("Register voided; it no longer counts in attendance figures");
+      setVoidOpen(false);
+      setVoidWhy("");
+      await loadSheet();
+    } catch (e) {
+      toast.error(errorMessage(e, "Failed to void the register"));
+    }
+  };
 
   const loadSheet = useCallback(async () => {
     if (!sectionId || !setup) return;
@@ -322,18 +339,23 @@ export default function AttendanceManagement({ sub_modules = [] }: AttendanceMan
             {stat("Attendance", `${rate}%`, Clock, "bg-amber-50", "text-amber-600")}
           </div>
           {sheet && !sheet.working_day && (
-            <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 mb-6 text-sm text-amber-800">This day is a holiday or weekly off in the school calendar.</div>
+            <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 mb-6 text-sm text-amber-800">This day is a holiday or weekly off in the school calendar.{sheet.taken ? " A register taken on this day no longer counts in attendance figures." : ""}</div>
           )}
           {sheet && sheet.working_day && (
             <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
               <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 p-6 border-b border-gray-100">
                 <div className="flex items-center gap-2">
-                  {sheet.taken ? (
+                  {sheet.voided ? (
+                    <Badge className="bg-slate-50 text-slate-700 border-slate-200 border font-medium" title={sheet.void_reason || undefined}>Voided</Badge>
+                  ) : sheet.taken ? (
                     <Badge className="bg-emerald-50 text-emerald-700 border-emerald-200 border font-medium">Taken</Badge>
                   ) : (
                     <Badge className="bg-amber-50 text-amber-700 border-amber-200 border font-medium">Not taken yet</Badge>
                   )}
-                  {!sheet.editable && <span className="text-sm text-gray-500">This register is locked for editing</span>}
+                  {sheet.voided ? <span className="text-sm text-gray-500">Voided{sheet.void_reason ? `: ${sheet.void_reason}` : ""}. It counts nowhere.</span> : !sheet.editable && <span className="text-sm text-gray-500">This register is locked for editing</span>}
+                  {canVoid && sheet.taken && !sheet.voided && (
+                    <Button variant="outline" size="sm" onClick={() => setVoidOpen(true)} className="border-gray-200 hover:border-red-500 hover:text-red-600">Void Register</Button>
+                  )}
                 </div>
                 <RegisterButtons sectionId={sheet.section_id} sectionName={`${(() => { const c = classes.find((x) => x.id === classId); return c ? className(c) : ""; })()} ${sections.find((x) => x.id === sheet.section_id)?.name || ""}`.trim()} month={sheet.date.slice(0, 7)} />
                 {sheet.editable && (
@@ -570,6 +592,22 @@ export default function AttendanceManagement({ sub_modules = [] }: AttendanceMan
           )}
         </TabsContent>
       </Tabs>
+
+      <Dialog open={voidOpen} onOpenChange={setVoidOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Void Register</DialogTitle>
+            <DialogDescription>For a register taken by mistake. It stays on record but leaves every attendance figure, and absence messages it sent are withdrawn. The reason is kept in the audit log.</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 mt-4">
+            <Input value={voidWhy} onChange={(e) => setVoidWhy(e.target.value)} placeholder="e.g., Taken for the wrong section" className="h-11 border-gray-200 focus:border-primary" />
+            <div className="flex gap-3 pt-2">
+              <Button variant="outline" className="flex-1 h-11 border-gray-200" onClick={() => setVoidOpen(false)}>Cancel</Button>
+              <Button className="flex-1 h-11 bg-primary hover:bg-primary/90" disabled={voidWhy.trim().length < 3} onClick={voidRegister}>Void</Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={leaveOpen} onOpenChange={setLeaveOpen}>
         <DialogContent className="max-w-md">

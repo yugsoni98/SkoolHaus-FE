@@ -649,10 +649,10 @@ export default function FamilyPortal({ initialTab = "overview", viewer = "parent
                         {r.subjects.map((s) => (
                           <TableRow key={s.subject} className="border-b border-gray-50 hover:bg-gray-50/50 transition-colors">
                             <TableCell className="py-3 font-medium text-gray-900">{s.subject}</TableCell>
-                            {parts.map((k) => <TableCell key={k} className="text-center text-gray-700">{s.parts[k] !== undefined ? String(parseFloat(s.parts[k])) : "-"}</TableCell>)}
+                            {parts.map((k) => <TableCell key={k} className="text-center text-gray-700">{s.parts[k] === undefined || s.parts[k] === null ? "-" : Number.isNaN(parseFloat(s.parts[k])) ? String(s.parts[k]).replace(/^./, (c) => c.toUpperCase()) : String(parseFloat(s.parts[k]))}</TableCell>)}
                             <TableCell className="text-center text-gray-700">{s.percent ? `${parseFloat(s.percent).toFixed(1)}%` : "-"}</TableCell>
                             <TableCell className="text-center">
-                              <Badge className={`border font-medium ${s.passed === false ? STATUS.fail : "bg-blue-50 text-blue-700 border-blue-200"}`}>{s.grade || "-"}</Badge>
+                              <Badge className={`border font-medium ${s.passed === false ? STATUS.fail : "bg-blue-50 text-blue-700 border-blue-200"}`}>{s.exempt ? "Exempt" : s.grade || "-"}</Badge>
                             </TableCell>
                           </TableRow>
                         ))}

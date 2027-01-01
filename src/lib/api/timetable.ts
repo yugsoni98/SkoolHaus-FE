@@ -20,7 +20,9 @@ export interface BellSchedule {
 export interface TimetableRow {
   id: string;
   name: string;
-  status: "draft" | "published" | string;
+  status: "draft" | "published" | "archived" | string;
+  /** A draft copy of the published timetable, where its changes wait to be published. */
+  based_on_id?: string | null;
   bell_schedule_id: string;
   generated_at: string | null;
   published_at: string | null;
@@ -47,6 +49,7 @@ export interface Slot {
 export interface Grid {
   timetable_id: string;
   status: string;
+  based_on_id?: string | null;
   days: number[];
   periods: BellPeriod[];
   slots: Slot[];
@@ -109,11 +112,14 @@ export function getGrid(id: string, q: { section_id?: string; teacher_id?: strin
   return api.get(`/timetable/timetables/${id}`, q);
 }
 
-export function putSlot(id: string, body: { section_id: string; day: number; period: number; subject_id: string; teacher_id?: string | null; room_id?: string | null; locked?: boolean }): Promise<{ id: string }> {
+/** Where a change landed: a change to the published timetable goes into its draft copy. */
+export interface SlotChange { timetable_id: string; timetable_status: string }
+
+export function putSlot(id: string, body: { section_id: string; day: number; period: number; subject_id: string; teacher_id?: string | null; room_id?: string | null; locked?: boolean }): Promise<{ id: string } & SlotChange> {
   return api.put(`/timetable/timetables/${id}/slots`, { locked: true, ...body });
 }
 
-export function deleteSlot(id: string, body: { section_id: string; day: number; period: number; subject_id: string }): Promise<void> {
+export function deleteSlot(id: string, body: { section_id: string; day: number; period: number; subject_id: string }): Promise<{ deleted: number } & SlotChange> {
   return api.del(`/timetable/timetables/${id}/slots`, { body });
 }
 

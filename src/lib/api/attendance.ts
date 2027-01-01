@@ -21,6 +21,9 @@ export interface Sheet {
   taken: boolean;
   version: number;
   editable: boolean;
+  /** A register taken by mistake and voided: on record, but it counts nowhere. */
+  voided?: boolean;
+  void_reason?: string | null;
   students: SheetStudent[];
   [key: string]: unknown;
 }
@@ -77,6 +80,11 @@ export function getSheet(sectionId: string, on: string, period = 0): Promise<She
 
 export function saveSheet(sectionId: string, body: { date: string; version: number; period?: number; marks: { student_id: string; mark: Mark; note?: string | null }[] }): Promise<{ version: number; counts: Record<Mark, number>; students: number }> {
   return api.put(`/attendance/sections/${sectionId}/sheet`, { period: 0, ...body });
+}
+
+/** Voids a register taken by mistake (late-edit permission); a reason is required. */
+export function voidSheet(sectionId: string, body: { date: string; period?: number; reason: string }): Promise<Sheet> {
+  return api.post(`/attendance/sections/${sectionId}/sheet/void`, { period: 0, ...body });
 }
 
 export interface AttendanceSetup { mode: "daily" | "period"; periods_per_day: number; minimum_percent: number; edit_window_hours: number }
