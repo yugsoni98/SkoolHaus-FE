@@ -6,7 +6,7 @@ desktop and a phone-sized window, and saves a screenshot of every screen in `e2e
 
 ## Run it
 
-1. Start the backend (EduCore) on port 8000 with some school data, and this app with
+1. Start the backend (SkoolHaus-BE) on port 8000 with some school data, and this app with
    `npm run dev` (port 3000).
 2. Install the browser once: `npx playwright install chromium`
 3. Give the logins to test (only the ones you set are tested):

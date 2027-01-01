@@ -69,7 +69,7 @@ reads the codes itself.
 
 ## Running against the new backend
 
-1. Start EduCore on port 8000.
+1. Start SkoolHaus-BE on port 8000.
 2. Add `http://localhost:3000` to the backend's `CORS_ORIGINS`. The dev server runs on port 3000,
    and the backend checks the page's origin on refresh and logout.
 3. Copy `.env.example` to `.env`, then `npm install` and `npm run dev`.

@@ -11,7 +11,7 @@
   
 ## Backend
 
-This frontend talks to the EduCore backend's `/api/v1`. See [docs/api-map.md](docs/api-map.md)
+This frontend talks to the SkoolHaus-BE backend's `/api/v1`. See [docs/api-map.md](docs/api-map.md)
 for how sign-in works now and which screens still use the old endpoints.
 
 ## The SkoolHaus team console
@@ -29,8 +29,8 @@ docker run -p 8080:80 -e API_UPSTREAM=<api host>:8000 skoolhaus-web
 ```
 
 nginx serves the built app and passes `/api` to `API_UPSTREAM`, so the app and the API
-share one address. To run the whole system, use `docker-compose.full.yml` in the EduCore
-repo.
+share one address. To run the whole system, use `docker-compose.full.yml` in the SkoolHaus-BE
+repo, with this repo checked out next to it as `SkoolHaus-FE`.
 
 nginx also sends the security headers (a Content-Security-Policy that lists Google Fonts
 and Razorpay's checkout, HSTS when the visit came over HTTPS) on every path. Serve it
