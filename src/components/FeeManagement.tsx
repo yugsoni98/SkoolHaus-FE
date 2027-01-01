@@ -19,6 +19,7 @@ import { toast } from "sonner@2.0.3";
 import {
   listHeads, createHead, listStructures, createStructure, updateStructure, approveStructure, generateInvoices,
   studentAccount, collectPayment, listPayments, clearCheque, bounceCheque, downloadReceipt, listConcessions,
+  decideReceiptCancel,
   createConcession, listStudentConcessions, requestConcession, decideConcession, report, saveCsv, rupees, lakhs,
   toPaise, type FeeHead, type HeadKind, type Structure, type Account, type Payment, type Concession,
   type StudentConcession, type Invoice,
@@ -27,7 +28,10 @@ import { listStudents, type StudentRow } from "../lib/api/people";
 import { activeYear, listClasses, text, type SchoolClass, type Year } from "../lib/api/academic";
 import { errorMessage } from "../lib/api/client";
 import { canDo } from "../lib/api/session";
-import { RefundDialog, RefundsPanel, BankPanel, YearEndPanel, OnlinePanel } from "./FeeAccounts";
+import {
+  RefundDialog, RefundsPanel, BankPanel, YearEndPanel, OnlinePanel, VoidInvoiceDialog, CancelReceiptDialog,
+  AdHocInvoiceDialog,
+} from "./FeeAccounts";
 
 interface FeeManagementProps {
   sub_modules?: { id: number; name: string }[];
@@ -65,6 +69,8 @@ const INVOICE_TONE: Record<string, string> = {
 };
 
 const label = (s: string) => s.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
+/** An invoice's "cancelled" status reads as Voided; a receipt's stays Cancelled. */
+const invoiceLabel = (s: string) => (s === "cancelled" ? "Voided" : label(s));
 const isoToday = () => new Date().toISOString().slice(0, 10);
 const shortDate = (s: string) => new Date(s).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
 
@@ -128,6 +134,12 @@ export default function FeeManagement({ sub_modules = [] }: FeeManagementProps) 
   const canSeeAll = canDo("fees.invoice.read", true);
   const canYearEnd = canDo("fees.invoice.generate", true) || canDo("fees.report.read", true);
   const [refunding, setRefunding] = useState<Payment | null>(null);
+  const canInvoice = canDo("fees.invoice.generate");
+  const canCancel = canDo("fees.payment.cancel");
+  const [voiding, setVoiding] = useState<Invoice | null>(null);
+  const [cancelling, setCancelling] = useState<Payment | null>(null);
+  const [adHocOpen, setAdHocOpen] = useState(false);
+  const [cancelAsks, setCancelAsks] = useState<Payment[]>([]);
   const [year, setYear] = useState<Year | null>(null);
   const [classes, setClasses] = useState<SchoolClass[]>([]);
 
@@ -185,11 +197,16 @@ export default function FeeManagement({ sub_modules = [] }: FeeManagementProps) 
 
   const loadToday = useCallback(async () => {
     try {
-      const [t, p] = await Promise.all([listPayments({ on: isoToday() }), listPayments({ status: "pending" })]);
+      const [t, p, c] = await Promise.all([
+        listPayments({ on: isoToday() }),
+        listPayments({ status: "pending" }),
+        canCancel ? listPayments({ cancel_pending: true }) : Promise.resolve([] as Payment[]),
+      ]);
       setToday(t);
       setPendingCheques(p.filter((x) => x.method === "cheque"));
+      setCancelAsks(c);
     } catch { /* the counter still works without the day's list */ }
-  }, []);
+  }, [canCancel]);
 
   const loadAccount = useCallback(async (s: StudentRow) => {
     try {
@@ -288,6 +305,29 @@ export default function FeeManagement({ sub_modules = [] }: FeeManagementProps) 
     } catch (e) {
       toast.error(errorMessage(e));
     }
+  };
+
+  const decideCancel = async (p: Payment, approve: boolean) => {
+    try {
+      await decideReceiptCancel(p.id, approve);
+      toast.success(approve ? `Receipt ${p.receipt_number} cancelled` : `Receipt ${p.receipt_number} kept`);
+      void loadToday();
+      if (student && student.id === p.student_id) void loadAccount(student);
+    } catch (e) {
+      toast.error(errorMessage(e));
+    }
+  };
+
+  const openAdHoc = async () => {
+    if (!heads.length) {
+      try { setHeads(await listHeads()); } catch (e) { toast.error(errorMessage(e, "Failed to load fee heads")); return; }
+    }
+    setAdHocOpen(true);
+  };
+
+  const refreshCounter = () => {
+    if (student) void loadAccount(student);
+    void loadToday();
   };
 
   // Setup actions -----------------------------------------------------------------------
@@ -465,20 +505,33 @@ export default function FeeManagement({ sub_modules = [] }: FeeManagementProps) 
     </Card>
   );
 
-  const invoiceRows = (list: Invoice[]) => list.map((i) => (
-    <TableRow key={i.id} className="border-b border-gray-50 hover:bg-gray-50/50 transition-colors">
-      <TableCell className="py-4">
-        <div className="font-semibold text-gray-900">{i.label}</div>
-        <div className="text-xs font-mono text-gray-500">{i.number}</div>
-      </TableCell>
-      <TableCell className="text-gray-700">{shortDate(i.due_on)}</TableCell>
-      <TableCell className="text-gray-900">{rupees(i.gross)}</TableCell>
-      <TableCell className="text-emerald-700">{i.concession ? `- ${rupees(i.concession)}` : "-"}</TableCell>
-      <TableCell className="text-red-600">{i.late_fee ? rupees(i.late_fee) : "-"}</TableCell>
-      <TableCell className="font-semibold text-gray-900">{rupees(i.due)}</TableCell>
-      <TableCell><Badge className={`${INVOICE_TONE[i.status] || ""} border font-medium`}>{label(i.status)}</Badge></TableCell>
-    </TableRow>
-  ));
+  const invoiceRows = (list: Invoice[]) => list.map((i) => {
+    const voided = i.status === "cancelled";
+    const money = voided ? "line-through text-gray-400" : "";
+    return (
+      <TableRow key={i.id} className={`border-b border-gray-50 hover:bg-gray-50/50 transition-colors ${voided ? "bg-gray-50/60" : ""}`}>
+        <TableCell className="py-4">
+          <div className={`font-semibold ${voided ? "text-gray-500" : "text-gray-900"}`}>{i.label}</div>
+          <div className="text-xs font-mono text-gray-500">{i.number}{i.ad_hoc ? " · raised by hand" : ""}</div>
+          {i.ad_hoc && i.note && <div className="text-xs text-gray-500 mt-0.5">{i.note}</div>}
+          {voided && <div className="text-xs text-red-600 mt-0.5">Voided{i.void_reason ? `: ${i.void_reason}` : ""}</div>}
+        </TableCell>
+        <TableCell className="text-gray-700">{shortDate(i.due_on)}</TableCell>
+        <TableCell className={money || "text-gray-900"}>{rupees(i.gross)}</TableCell>
+        <TableCell className={money || "text-emerald-700"}>{i.concession ? `- ${rupees(i.concession)}` : "-"}</TableCell>
+        <TableCell className={money || "text-red-600"}>{i.late_fee ? rupees(i.late_fee) : "-"}</TableCell>
+        <TableCell className={money || "font-semibold text-gray-900"}>{voided ? "-" : rupees(i.due)}</TableCell>
+        <TableCell><Badge className={`${INVOICE_TONE[i.status] || ""} border font-medium`}>{invoiceLabel(i.status)}</Badge></TableCell>
+        <TableCell className="text-right">
+          {canInvoice && !voided && (
+            <Button variant="ghost" size="sm" onClick={() => setVoiding(i)} className="h-8 px-2 flex items-center gap-1 text-gray-600 hover:text-red-600">
+              <XCircle className="w-4 h-4" />Void
+            </Button>
+          )}
+        </TableCell>
+      </TableRow>
+    );
+  });
 
   return (
     <div className="p-6 lg:p-8 max-w-7xl mx-auto">
@@ -536,6 +589,12 @@ export default function FeeManagement({ sub_modules = [] }: FeeManagementProps) 
                     <div className="text-sm text-gray-500">Balance due</div>
                     <div className="text-xl font-semibold text-gray-900">{account ? rupees(account.balance) : "..."}</div>
                   </div>
+                  {canInvoice && year && (
+                    <Button variant="outline" onClick={openAdHoc} disabled={!account} className="flex items-center gap-2 border-gray-200 hover:border-primary hover:text-primary">
+                      <FileText className="w-4 h-4" />
+                      Raise Invoice
+                    </Button>
+                  )}
                   <Button onClick={openPay} disabled={!account} className="flex items-center gap-2 bg-primary hover:bg-primary/90 transition-colors">
                     <Plus className="w-4 h-4" />
                     Collect Fee
@@ -552,12 +611,13 @@ export default function FeeManagement({ sub_modules = [] }: FeeManagementProps) 
                     <TableHead className="font-semibold text-gray-900">Late Fee</TableHead>
                     <TableHead className="font-semibold text-gray-900">Due</TableHead>
                     <TableHead className="font-semibold text-gray-900">Status</TableHead>
+                    <TableHead className="font-semibold text-gray-900"></TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {account && invoiceRows(account.invoices)}
                   {account && account.invoices.length === 0 && (
-                    <TableRow><TableCell colSpan={7} className="text-center text-gray-500 py-10">No invoices for this student yet</TableCell></TableRow>
+                    <TableRow><TableCell colSpan={8} className="text-center text-gray-500 py-10">No invoices for this student yet</TableCell></TableRow>
                   )}
                 </TableBody>
               </Table>
@@ -572,14 +632,27 @@ export default function FeeManagement({ sub_modules = [] }: FeeManagementProps) 
                           <span className="font-mono text-sm">{p.receipt_number}</span>
                           <span className="text-sm text-gray-600">{shortDate(p.received_on)} · {label(p.method)}</span>
                           <Badge className={`${INVOICE_TONE[p.status] || ""} border font-medium`}>{label(p.status)}</Badge>
+                          {p.cancel_pending && <Badge className="bg-amber-50 text-amber-700 border-amber-200 border font-medium">Cancel asked</Badge>}
+                          {p.status === "cancelled" && p.cancel_reason && <span className="text-xs text-gray-500">{p.cancel_reason}</span>}
                         </div>
                         <div className="flex items-center gap-3">
-                          <span className="font-semibold text-gray-900">{rupees(p.amount)}</span>
+                          <span className={`font-semibold ${p.status === "cancelled" ? "line-through text-gray-400" : "text-gray-900"}`}>{rupees(p.amount)}</span>
                           {p.refunded > 0 && <span className="text-xs text-red-600">{rupees(p.refunded)} refunded</span>}
                           {canRefund && p.status === "cleared" && p.amount > p.refunded && (
                             <Button variant="ghost" size="sm" onClick={() => setRefunding(p)} className="h-8 px-2 flex items-center gap-1 text-gray-600 hover:text-red-600">
                               <RotateCcw className="w-4 h-4" />Refund
                             </Button>
+                          )}
+                          {canCancel && (p.status === "cleared" || p.status === "pending") && p.method !== "online" && !p.refunded && !p.cancel_pending && (
+                            <Button variant="ghost" size="sm" onClick={() => setCancelling(p)} className="h-8 px-2 flex items-center gap-1 text-gray-600 hover:text-red-600">
+                              <XCircle className="w-4 h-4" />Cancel
+                            </Button>
+                          )}
+                          {canCancel && p.cancel_pending && (
+                            <>
+                              <Button variant="outline" size="sm" onClick={() => decideCancel(p, true)} className="h-8 border-gray-200 hover:border-red-500 hover:text-red-600">Approve Cancel</Button>
+                              <Button variant="outline" size="sm" onClick={() => decideCancel(p, false)} className="h-8 border-gray-200 hover:border-emerald-500 hover:text-emerald-700">Keep</Button>
+                            </>
                           )}
                           <Button variant="ghost" size="sm" onClick={() => downloadReceipt(p).catch((e) => toast.error(errorMessage(e)))} className="h-8 px-2">
                             <Download className="w-4 h-4" />
@@ -591,6 +664,37 @@ export default function FeeManagement({ sub_modules = [] }: FeeManagementProps) 
                 </div>
               )}
             </motion.div>
+          )}
+
+          {canCancel && cancelAsks.length > 0 && (
+            <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden mb-6">
+              <div className="p-6 border-b border-gray-100">
+                <h3 className="font-semibold text-gray-900">Receipts asked to be cancelled</h3>
+                <p className="text-sm text-gray-500 mt-1">Someone other than the person who asked approves or keeps each one</p>
+              </div>
+              <Table>
+                <TableBody>
+                  {cancelAsks.map((p) => (
+                    <TableRow key={p.id} className="border-b border-gray-50">
+                      <TableCell className="py-4 font-mono text-sm">{p.receipt_number}</TableCell>
+                      <TableCell className="text-gray-700">{shortDate(p.received_on)} · {label(p.method)}</TableCell>
+                      <TableCell className="text-sm text-gray-600 max-w-xs">{p.cancel_reason}</TableCell>
+                      <TableCell className="font-semibold">{rupees(p.amount)}</TableCell>
+                      <TableCell>
+                        <div className="flex gap-2 justify-end">
+                          <Button size="sm" variant="outline" onClick={() => decideCancel(p, true)} className="flex items-center gap-1 border-gray-200 hover:border-red-500 hover:text-red-600">
+                            <XCircle className="w-3 h-3" />Approve Cancel
+                          </Button>
+                          <Button size="sm" variant="outline" onClick={() => decideCancel(p, false)} className="flex items-center gap-1 border-gray-200 hover:border-emerald-500 hover:text-emerald-700">
+                            <CheckCircle2 className="w-3 h-3" />Keep
+                          </Button>
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
           )}
 
           {pendingCheques.length > 0 && (
@@ -1195,6 +1299,9 @@ export default function FeeManagement({ sub_modules = [] }: FeeManagementProps) 
         </DialogContent>
       </Dialog>
       <RefundDialog payment={refunding} onClose={() => setRefunding(null)} onDone={() => { if (student) loadAccount(student); loadToday(); }} />
+      <VoidInvoiceDialog invoice={voiding} onClose={() => setVoiding(null)} onDone={refreshCounter} />
+      <CancelReceiptDialog payment={cancelling} onClose={() => setCancelling(null)} onDone={refreshCounter} />
+      <AdHocInvoiceDialog open={adHocOpen} studentId={student?.id || null} studentName={student?.name || ""} yearId={year?.id || null} heads={heads} onClose={() => setAdHocOpen(false)} onDone={refreshCounter} />
     </div>
   );
 }
