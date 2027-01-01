@@ -22,9 +22,9 @@ import { toast } from "sonner@2.0.3";
 import {
   refundPayment, listRefunds, matchBankStatement, clearCheque, listReconIssues, runReconcile, resolveReconIssue,
   carryForward, rteClaim, gatewayAccounts, saveGatewayAccount, listMandates, cancelMandate, runAutopay, saveCsv,
-  rupees, toPaise, voidInvoice, cancelReceipt, adHocInvoice, type Payment, type Refund, type StatementMatch,
-  type ReconIssue, type CarryForward, type GatewayAccount, type Mandate, type AutopayRun, type Invoice,
-  type FeeHead,
+  rupees, rupeesInput, toPaise, voidInvoice, cancelReceipt, adHocInvoice, listHeads, waiveLateFee, listLateFeeWaivers,
+  schoolToday, type Payment, type Refund, type StatementMatch, type ReconIssue, type CarryForward, type GatewayAccount,
+  type Mandate, type AutopayRun, type Invoice, type FeeHead, type LateFeeWaiver,
 } from "../lib/api/fees";
 import { listStudents } from "../lib/api/people";
 import { listYears, type Year } from "../lib/api/academic";
@@ -33,7 +33,7 @@ import { canDo } from "../lib/api/session";
 import { DataLoader } from "./LoadingScreen";
 
 const label = (s: string) => s.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
-const isoToday = () => new Date().toISOString().slice(0, 10);
+const isoToday = schoolToday;
 const shortDate = (s: string) => new Date(s).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
 
 const TONE: Record<string, string> = {
@@ -85,16 +85,22 @@ function useNames(): Record<string, string> {
 export function RefundDialog({ payment, onClose, onDone }: { payment: Payment | null; onClose: () => void; onDone: () => void }) {
   const [amount, setAmount] = useState("");
   const [reason, setReason] = useState("");
+  const [headId, setHeadId] = useState("");
+  const [deposits, setDeposits] = useState<FeeHead[]>([]);
   const [saving, setSaving] = useState(false);
   const left = payment ? payment.amount - payment.refunded : 0;
-  useEffect(() => { setAmount(payment ? String(left / 100) : ""); setReason(""); }, [payment, left]);
+  useEffect(() => { setAmount(payment ? rupeesInput(left) : ""); setReason(""); setHeadId(""); }, [payment, left]);
+  useEffect(() => {
+    if (!payment) return;
+    listHeads().then((h) => setDeposits(h.filter((x) => x.refundable))).catch(() => setDeposits([]));
+  }, [payment]);
   const paise = toPaise(amount);
   const ok = payment && paise > 0 && paise <= left && reason.trim().length >= 3;
   const submit = async () => {
     if (!payment || !ok) return;
     setSaving(true);
     try {
-      const r = await refundPayment(payment.id, paise, reason.trim());
+      const r = await refundPayment(payment.id, paise, reason.trim(), headId || null);
       toast.success(r.status === "pending" ? `Refund of ${rupees(paise)} sent to the gateway` : `Refund of ${rupees(paise)} recorded`);
       onDone();
       onClose();
@@ -104,15 +110,18 @@ export function RefundDialog({ payment, onClose, onDone }: { payment: Payment | 
       setSaving(false);
     }
   };
+  const headName = (h: FeeHead) => h.name?.en || h.code;
   return (
     <Dialog open={!!payment} onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle className="text-xl font-semibold text-gray-900">Refund {payment?.receipt_number}</DialogTitle>
           <DialogDescription>
-            {payment?.method === "online"
-              ? "The money goes back through the payment gateway to the parent's account."
-              : `Give the money back by ${payment ? label(payment.method).toLowerCase() : "the same way"}. The dues it paid open again.`}
+            {headId
+              ? "The deposit goes back to the parent. It was owed and paid, so no other dues open again."
+              : payment?.method === "online"
+                ? "The money goes back through the payment gateway to the parent's account."
+                : `Give the money back by ${payment ? label(payment.method).toLowerCase() : "the same way"}. The dues it paid open again.`}
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-4 py-2">
@@ -120,6 +129,18 @@ export function RefundDialog({ payment, onClose, onDone }: { payment: Payment | 
             <span className="text-gray-600">Can be refunded</span>
             <span className="font-semibold text-gray-900">{rupees(left)}</span>
           </div>
+          {deposits.length > 0 && (
+            <div className="space-y-2">
+              <Label className="text-sm font-medium text-gray-700">What is given back</Label>
+              <Select value={headId || "dues"} onValueChange={(v) => setHeadId(v === "dues" ? "" : v)}>
+                <SelectTrigger className="h-11 border-gray-200"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="dues">Money paid (the dues it paid open again)</SelectItem>
+                  {deposits.map((h) => <SelectItem key={h.id} value={h.id}>{headName(h)} (refundable)</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
           <div className="space-y-2">
             <Label className="text-sm font-medium text-gray-700">Amount (₹)</Label>
             <Input value={amount} onChange={(e) => setAmount(e.target.value)} className="h-11 border-gray-200 focus:border-primary" inputMode="decimal" />
@@ -138,6 +159,109 @@ export function RefundDialog({ payment, onClose, onDone }: { payment: Payment | 
         </div>
       </DialogContent>
     </Dialog>
+  );
+}
+
+// Waiving a late fee ------------------------------------------------------------------------
+
+/** Take late fee off an invoice, with the reason. It is kept, with who did it, in the list of
+ * waivers. "Stop any more" means no more late fee builds up on the invoice. */
+export function WaiveLateFeeDialog({ invoice, onClose, onDone }: { invoice: Invoice | null; onClose: () => void; onDone: () => void }) {
+  const [amount, setAmount] = useState("");
+  const [reason, setReason] = useState("");
+  const [stop, setStop] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const charged = invoice?.late_fee || 0;
+  useEffect(() => { setAmount(invoice ? rupeesInput(invoice.late_fee) : ""); setReason(""); setStop(false); }, [invoice]);
+  const paise = toPaise(amount);
+  const ok = !!invoice && paise >= 0 && paise <= charged && (paise > 0 || stop) && reason.trim().length >= 5;
+  const submit = async () => {
+    if (!invoice || !ok) return;
+    setSaving(true);
+    try {
+      await waiveLateFee(invoice.id, { reason: reason.trim(), amount: paise, stop_further: stop });
+      toast.success(paise ? `Late fee of ${rupees(paise)} waived on ${invoice.number}` : `No more late fee on ${invoice.number}`);
+      onDone();
+      onClose();
+    } catch (e) {
+      toast.error(errorMessage(e, "Failed to waive the late fee"));
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <Dialog open={!!invoice} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle className="text-xl font-semibold text-gray-900">Waive late fee on {invoice?.number}</DialogTitle>
+          <DialogDescription>The waiver is kept with your name and the reason, and shows in the list of waivers.</DialogDescription>
+        </DialogHeader>
+        <div className="space-y-4 py-2">
+          <div className="p-4 rounded-xl bg-gray-50 flex justify-between text-sm">
+            <span className="text-gray-600">Late fee charged</span>
+            <span className="font-semibold text-gray-900">{rupees(charged)}</span>
+          </div>
+          <div className="space-y-2">
+            <Label className="text-sm font-medium text-gray-700">Amount to waive (₹)</Label>
+            <Input value={amount} onChange={(e) => setAmount(e.target.value)} className="h-11 border-gray-200 focus:border-primary" inputMode="decimal" />
+            {paise > charged && <p className="text-xs text-red-600">That's more than the late fee on this invoice</p>}
+          </div>
+          <label className="flex items-center gap-2 text-sm text-gray-700">
+            <Checkbox checked={stop} onCheckedChange={(v) => setStop(v === true)} />
+            Stop any more late fee on this invoice
+          </label>
+          <div className="space-y-2">
+            <Label className="text-sm font-medium text-gray-700">Reason</Label>
+            <Textarea value={reason} onChange={(e) => setReason(e.target.value)} placeholder="For example, the bank was shut on the due date" className="border-gray-200 focus:border-primary" />
+          </div>
+          <div className="flex gap-3 pt-2">
+            <Button variant="outline" className="flex-1 h-11 border-gray-200" onClick={onClose}>Cancel</Button>
+            <Button className="flex-1 h-11 bg-primary hover:bg-primary/90" disabled={!ok || saving} onClick={submit}>
+              {paise ? `Waive ${rupees(paise)}` : "Stop late fee"}
+            </Button>
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** Every late fee waived by hand, newest last: which invoice, how much, why. */
+export function WaiversPanel() {
+  const names = useNames();
+  const [rows, setRows] = useState<LateFeeWaiver[] | null>(null);
+  useEffect(() => {
+    listLateFeeWaivers().then(setRows).catch((e) => { setRows([]); toast.error(errorMessage(e, "Failed to load late fee waivers")); });
+  }, []);
+  return (
+    <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden mt-6">
+      <div className="p-6 border-b border-gray-100"><h3 className="font-semibold text-gray-900">Late Fee Waivers</h3></div>
+      {rows === null ? <DataLoader /> : (
+        <Table>
+          <TableHeader>
+            <TableRow className="border-b border-gray-100 bg-gray-50/50">
+              <TableHead className="font-semibold text-gray-900 py-4">Date</TableHead>
+              <TableHead className="font-semibold text-gray-900">Student</TableHead>
+              <TableHead className="font-semibold text-gray-900">Invoice</TableHead>
+              <TableHead className="font-semibold text-gray-900">Waived</TableHead>
+              <TableHead className="font-semibold text-gray-900">Reason</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {rows.map((w) => (
+              <TableRow key={w.id} className="border-b border-gray-50 hover:bg-gray-50/50 transition-colors">
+                <TableCell className="py-4 text-gray-700">{shortDate(w.on)}</TableCell>
+                <TableCell className="font-medium text-gray-900">{names[w.student_id] || "Student"}</TableCell>
+                <TableCell className="font-mono text-xs text-gray-600">{w.invoice_number || "-"}</TableCell>
+                <TableCell className="text-gray-900">{rupees(w.amount)}{w.stop_further ? " · no more late fee" : ""}</TableCell>
+                <TableCell className="text-sm text-gray-600 max-w-xs">{w.reason}</TableCell>
+              </TableRow>
+            ))}
+            {!rows.length && <TableRow><TableCell colSpan={5} className="text-center text-gray-500 py-12">No late fee waived yet</TableCell></TableRow>}
+          </TableBody>
+        </Table>
+      )}
+    </div>
   );
 }
 

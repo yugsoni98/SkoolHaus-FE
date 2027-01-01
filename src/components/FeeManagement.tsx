@@ -19,7 +19,7 @@ import { toast } from "sonner@2.0.3";
 import {
   listHeads, createHead, listStructures, createStructure, updateStructure, approveStructure, generateInvoices,
   studentAccount, collectPayment, listPayments, clearCheque, bounceCheque, downloadReceipt, listConcessions,
-  decideReceiptCancel,
+  decideReceiptCancel, rupeesInput, schoolToday, feeRules, saveFeeRule, type FeeRules,
   createConcession, listStudentConcessions, requestConcession, decideConcession, report, saveCsv, rupees, lakhs,
   toPaise, type FeeHead, type HeadKind, type Structure, type Account, type Payment, type Concession,
   type StudentConcession, type Invoice,
@@ -30,7 +30,7 @@ import { errorMessage } from "../lib/api/client";
 import { canDo } from "../lib/api/session";
 import {
   RefundDialog, RefundsPanel, BankPanel, YearEndPanel, OnlinePanel, VoidInvoiceDialog, CancelReceiptDialog,
-  AdHocInvoiceDialog,
+  AdHocInvoiceDialog, WaiveLateFeeDialog, WaiversPanel,
 } from "./FeeAccounts";
 
 interface FeeManagementProps {
@@ -71,10 +71,11 @@ const INVOICE_TONE: Record<string, string> = {
 const label = (s: string) => s.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
 /** An invoice's "cancelled" status reads as Voided; a receipt's stays Cancelled. */
 const invoiceLabel = (s: string) => (s === "cancelled" ? "Voided" : label(s));
-const isoToday = () => new Date().toISOString().slice(0, 10);
+const isoToday = schoolToday;
 const shortDate = (s: string) => new Date(s).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
 
-/** Instalment plans a school picks most often. */
+/** Instalment plans a school picks most often. Monthly goes by equal shares, since twelve
+ * whole percents can't split a fee evenly. */
 function presetInstalments(kind: string, start: string): { label: string; due_on: string; percent: number }[] {
   const base = new Date(start || isoToday());
   const at = (m: number) => {
@@ -85,12 +86,9 @@ function presetInstalments(kind: string, start: string): { label: string; due_on
   if (kind === "half") return [{ label: "Term 1", due_on: at(0), percent: 50 }, { label: "Term 2", due_on: at(6), percent: 50 }];
   if (kind === "monthly") {
     const out = [];
-    let left = 100;
     for (let i = 0; i < 12; i++) {
-      const p = i === 11 ? left : 8;
-      left -= p;
       const d = new Date(base.getFullYear(), base.getMonth() + i, 1);
-      out.push({ label: d.toLocaleString("en-IN", { month: "long" }), due_on: at(i), percent: p });
+      out.push({ label: d.toLocaleString("en-IN", { month: "long" }), due_on: at(i), percent: 1 });
     }
     return out;
   }
@@ -137,6 +135,11 @@ export default function FeeManagement({ sub_modules = [] }: FeeManagementProps) 
   const canInvoice = canDo("fees.invoice.generate");
   const canCancel = canDo("fees.payment.cancel");
   const [voiding, setVoiding] = useState<Invoice | null>(null);
+  const canWaive = canDo("fees.late_fee.waive");
+  const canSetRules = canDo("platform.setting.manage");
+  const [waiving, setWaiving] = useState<Invoice | null>(null);
+  const [rules, setRules] = useState<FeeRules | null>(null);
+  const [rteCap, setRteCap] = useState("");
   const [cancelling, setCancelling] = useState<Payment | null>(null);
   const [adHocOpen, setAdHocOpen] = useState(false);
   const [cancelAsks, setCancelAsks] = useState<Payment[]>([]);
@@ -159,10 +162,10 @@ export default function FeeManagement({ sub_modules = [] }: FeeManagementProps) 
   const [heads, setHeads] = useState<FeeHead[]>([]);
   const [structures, setStructures] = useState<Structure[]>([]);
   const [headOpen, setHeadOpen] = useState(false);
-  const [head, setHead] = useState({ code: "", name: "", kind: "tuition" as HeadKind, one_time: false });
+  const [head, setHead] = useState({ code: "", name: "", kind: "tuition" as HeadKind, one_time: false, refundable: false });
   const [structOpen, setStructOpen] = useState(false);
   const [editing, setEditing] = useState<Structure | null>(null);
-  const [draft, setDraft] = useState<{ name: string; grades: string[]; lines: { head_id: string; amount: string }[]; instalments: { label: string; due_on: string; percent: string }[]; late: boolean; grace: string; lateKind: "flat" | "per_day"; lateAmount: string; lateCap: string }>({ name: "", grades: [], lines: [], instalments: [], late: false, grace: "7", lateKind: "flat", lateAmount: "100", lateCap: "500" });
+  const [draft, setDraft] = useState<{ name: string; grades: string[]; lines: { head_id: string; amount: string }[]; instalments: { label: string; due_on: string; percent: string }[]; split: "percent" | "weight"; late: boolean; grace: string; lateKind: "flat" | "per_day"; lateAmount: string; lateCap: string }>({ name: "", grades: [], lines: [], instalments: [], split: "percent", late: false, grace: "7", lateKind: "flat", lateAmount: "100", lateCap: "500" });
   const [approveFor, setApproveFor] = useState<Structure | null>(null);
   const [approvalRef, setApprovalRef] = useState("");
   const [preview, setPreview] = useState<{ invoices: number; already_issued: number; amount: number } | null>(null);
@@ -252,6 +255,30 @@ export default function FeeManagement({ sub_modules = [] }: FeeManagementProps) 
   }, []);
 
   useEffect(() => {
+    if (tab !== "concessions" || !canSetRules) return;
+    feeRules().then((r) => { setRules(r); setRteCap(r.rte_claim_cap_per_child ? rupeesInput(r.rte_claim_cap_per_child) : ""); }).catch(() => setRules(null));
+  }, [tab, canSetRules]);
+
+  const saveRules = async () => {
+    if (!rules) return;
+    const cap = rteCap.trim() ? toPaise(rteCap) : 0;
+    if (!(cap >= 0)) return toast.error("Enter the state's amount per child in rupees, or leave it empty");
+    const order = rules.concession_order.map((c) => c.trim().toUpperCase()).filter(Boolean);
+    setSaving(true);
+    try {
+      await saveFeeRule("concession_mode", rules.concession_mode);
+      await saveFeeRule("concession_order", order);
+      await saveFeeRule("rte_claim_cap_per_child", cap);
+      setRules({ ...rules, concession_order: order, rte_claim_cap_per_child: cap });
+      toast.success("Concession rules saved; they apply to invoices issued from now on");
+    } catch (e) {
+      toast.error(errorMessage(e, "Failed to save the concession rules"));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  useEffect(() => {
     if (tab === "collect") void loadToday();
     if (tab === "dues") void loadDues();
     if (tab === "setup") void loadSetup();
@@ -266,7 +293,7 @@ export default function FeeManagement({ sub_modules = [] }: FeeManagementProps) 
 
   const openPay = () => {
     const next = account?.invoices.filter((i) => i.due > 0).sort((a, b) => a.due_on.localeCompare(b.due_on))[0];
-    setPay({ amount: next ? String(next.due / 100) : "", method: "cash", reference: "", payer: "", on: isoToday() });
+    setPay({ amount: next ? rupeesInput(next.due) : "", method: "cash", reference: "", payer: "", on: isoToday() });
     setPayOpen(true);
   };
 
@@ -338,7 +365,7 @@ export default function FeeManagement({ sub_modules = [] }: FeeManagementProps) 
     if (code.length < 2 || !head.name.trim()) return toast.error("Enter a code and a name");
     setSaving(true);
     try {
-      await createHead({ code, name: head.name.trim(), kind: head.kind, one_time: head.one_time });
+      await createHead({ code, name: head.name.trim(), kind: head.kind, one_time: head.one_time, refundable: head.refundable });
       toast.success("Fee head added");
       setHeadOpen(false);
       void loadSetup();
@@ -354,18 +381,20 @@ export default function FeeManagement({ sub_modules = [] }: FeeManagementProps) 
     setDraft(s ? {
       name: s.name,
       grades: s.grade_levels,
-      lines: s.lines.map((l) => ({ head_id: l.head_id, amount: String(l.amount / 100) })),
-      instalments: s.instalments.map((i) => ({ label: i.label, due_on: i.due_on, percent: String(i.percent) })),
+      lines: s.lines.map((l) => ({ head_id: l.head_id, amount: rupeesInput(l.amount) })),
+      instalments: s.instalments.map((i) => ({ label: i.label, due_on: i.due_on, percent: String(s.split === "weight" ? i.weight ?? i.percent : i.percent) })),
+      split: s.split === "weight" ? "weight" : "percent",
       late: !!s.late_fee,
       grace: String(s.late_fee?.grace_days ?? 7),
       lateKind: s.late_fee?.kind || "flat",
-      lateAmount: String((s.late_fee?.amount ?? 10000) / 100),
-      lateCap: String((s.late_fee?.cap ?? 50000) / 100),
+      lateAmount: rupeesInput(s.late_fee?.amount ?? 10000),
+      lateCap: rupeesInput(s.late_fee?.cap ?? 50000),
     } : {
       name: year ? `Fees ${year.name}` : "",
       grades: [],
       lines: heads.filter((h) => h.active).slice(0, 1).map((h) => ({ head_id: h.id, amount: "" })),
       instalments: presetInstalments("quarterly", year?.start_date || "").map((i) => ({ ...i, percent: String(i.percent) })),
+      split: "percent",
       late: false, grace: "7", lateKind: "flat", lateAmount: "100", lateCap: "500",
     });
     setStructOpen(true);
@@ -374,12 +403,15 @@ export default function FeeManagement({ sub_modules = [] }: FeeManagementProps) 
   const saveStructure = async () => {
     if (!year) return;
     const lines = draft.lines.filter((l) => l.head_id).map((l) => ({ head_id: l.head_id, amount: toPaise(l.amount) }));
-    const inst = draft.instalments.map((i) => ({ label: i.label.trim(), due_on: i.due_on, percent: parseInt(i.percent, 10) }));
+    const byWeight = draft.split === "weight";
+    const shares = draft.instalments.map((i) => ({ label: i.label.trim(), due_on: i.due_on, share: parseInt(i.percent, 10) }));
     if (draft.name.trim().length < 3) return toast.error("Give the structure a name of 3 letters or more");
     if (!draft.grades.length) return toast.error("Choose the classes it applies to");
     if (!lines.length || lines.some((l) => !(l.amount >= 0))) return toast.error("Enter an amount for each fee head");
-    if (inst.some((i) => !i.label || !i.due_on || !Number.isFinite(i.percent))) return toast.error("Fill in every instalment");
-    if (inst.reduce((a, i) => a + i.percent, 0) !== 100) return toast.error("Instalments must add up to 100%");
+    if (shares.some((i) => !i.label || !i.due_on || !Number.isFinite(i.share))) return toast.error("Fill in every instalment");
+    if (byWeight && shares.some((i) => i.share < 1)) return toast.error("Give every instalment a share of 1 or more");
+    if (!byWeight && shares.reduce((a, i) => a + i.share, 0) !== 100) return toast.error("Instalments must add up to 100%");
+    const inst = shares.map((i) => ({ label: i.label, due_on: i.due_on, ...(byWeight ? { weight: i.share } : { percent: i.share }) }));
     const body = {
       year_id: year.id,
       name: draft.name.trim(),
@@ -522,10 +554,19 @@ export default function FeeManagement({ sub_modules = [] }: FeeManagementProps) 
         <TableCell className="text-gray-700">{shortDate(i.due_on)}</TableCell>
         <TableCell className={money || "text-gray-900"}>{rupees(i.gross)}</TableCell>
         <TableCell className={money || "text-emerald-700"}>{i.concession ? `- ${rupees(i.concession)}` : "-"}</TableCell>
-        <TableCell className={money || "text-red-600"}>{i.late_fee ? rupees(i.late_fee) : "-"}</TableCell>
+        <TableCell className={money || "text-red-600"}>
+          {i.late_fee ? rupees(i.late_fee) : "-"}
+          {!voided && !!i.late_fee_waived && <div className="text-xs text-gray-500">{rupees(i.late_fee_waived)} waived</div>}
+          {!voided && i.late_fee_stopped && <div className="text-xs text-gray-500">No more late fee</div>}
+        </TableCell>
         <TableCell className={money || "font-semibold text-gray-900"}>{voided ? "-" : rupees(i.due)}</TableCell>
         <TableCell><Badge className={`${INVOICE_TONE[i.status] || ""} border font-medium`}>{invoiceLabel(i.status)}</Badge></TableCell>
         <TableCell className="text-right">
+          {canWaive && !voided && i.late_fee > 0 && (
+            <Button variant="ghost" size="sm" onClick={() => setWaiving(i)} className="h-8 px-2 inline-flex items-center gap-1 text-gray-600 hover:text-primary">
+              <Percent className="w-4 h-4" />Waive
+            </Button>
+          )}
           {canInvoice && !voided && (
             <Button variant="ghost" size="sm" onClick={() => setVoiding(i)} className="h-8 px-2 flex items-center gap-1 text-gray-600 hover:text-red-600">
               <XCircle className="w-4 h-4" />Void
@@ -797,6 +838,7 @@ export default function FeeManagement({ sub_modules = [] }: FeeManagementProps) 
               </TableBody>
             </Table>
           </div>
+          {canSeeAll && tab === "dues" && <WaiversPanel />}
         </TabsContent>
 
         {/* Concessions ------------------------------------------------------------------- */}
@@ -805,6 +847,35 @@ export default function FeeManagement({ sub_modules = [] }: FeeManagementProps) 
             {stat("Concession Types", String(concessions.length), Percent, "bg-purple-50", "text-purple-600")}
             {stat("Waiting for Approval", String(pendingRequests), Clock, "bg-amber-50", "text-amber-600")}
           </div>
+          {canSetRules && rules && (
+            <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6 mb-6">
+              <h3 className="font-semibold text-gray-900">How concessions add up</h3>
+              <p className="text-sm text-gray-600 mt-1">The RTE waiver always comes first, then percent concessions in the order below, then fixed amounts.</p>
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 mt-4">
+                <div className="space-y-2">
+                  <Label className="text-sm font-medium text-gray-700">Two percent concessions on one fee</Label>
+                  <Select value={rules.concession_mode} onValueChange={(v) => setRules({ ...rules, concession_mode: v as FeeRules["concession_mode"] })}>
+                    <SelectTrigger className="h-11 border-gray-200 focus:border-primary"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="in_turn">One after another (10% then 20% of ₹1,000 = ₹280)</SelectItem>
+                      <SelectItem value="on_gross">Each on the full fee (10% and 20% of ₹1,000 = ₹300)</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-2">
+                  <Label className="text-sm font-medium text-gray-700">Order (codes, first to last)</Label>
+                  <Input value={rules.concession_order.join(", ")} onChange={(e) => setRules({ ...rules, concession_order: e.target.value.split(",").map((x) => x.trimStart()) })} placeholder={concessions.filter((c) => c.kind === "percent").map((c) => c.code).join(", ") || "e.g., SIBLING, STAFF"} className="h-11 border-gray-200 focus:border-primary font-mono" />
+                </div>
+                <div className="space-y-2">
+                  <Label className="text-sm font-medium text-gray-700">State's RTE amount per child a year (₹)</Label>
+                  <Input value={rteCap} onChange={(e) => setRteCap(e.target.value)} placeholder="No limit" inputMode="decimal" className="h-11 border-gray-200 focus:border-primary" />
+                </div>
+              </div>
+              <div className="flex justify-end mt-4">
+                <Button onClick={saveRules} disabled={saving} className="bg-primary hover:bg-primary/90">Save Rules</Button>
+              </div>
+            </div>
+          )}
           <div className="flex flex-wrap gap-3 mb-6 justify-end">
             {canManage && (
               <Button variant="outline" onClick={() => { setConc({ code: "", name: "", kind: "percent", value: "", kinds: ["tuition"] }); setConcOpen(true); }} className="flex items-center gap-2 border-gray-200 hover:border-primary hover:text-primary">
@@ -1041,6 +1112,10 @@ export default function FeeManagement({ sub_modules = [] }: FeeManagementProps) 
               <Checkbox checked={head.one_time} onCheckedChange={(v) => setHead((h) => ({ ...h, one_time: v === true }))} />
               Charged once, in the first instalment
             </label>
+            <label className="flex items-center gap-2 text-sm text-gray-700">
+              <Checkbox checked={head.refundable} onCheckedChange={(v) => setHead((h) => ({ ...h, refundable: v === true }))} />
+              Refundable, like a caution deposit given back on leaving
+            </label>
             <div className="flex gap-3 pt-4">
               <Button variant="outline" className="flex-1 h-11 border-gray-200" onClick={() => setHeadOpen(false)}>Cancel</Button>
               <Button className="flex-1 h-11 bg-primary hover:bg-primary/90" disabled={saving} onClick={saveHead}>Save</Button>
@@ -1098,7 +1173,7 @@ export default function FeeManagement({ sub_modules = [] }: FeeManagementProps) 
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <Label className="text-sm font-medium text-gray-700">Instalments *</Label>
-                <Select value="" onValueChange={(v) => setDraft((d) => ({ ...d, instalments: presetInstalments(v, year?.start_date || "").map((x) => ({ ...x, percent: String(x.percent) })) }))}>
+                <Select value="" onValueChange={(v) => setDraft((d) => ({ ...d, split: v === "monthly" ? "weight" : "percent", instalments: presetInstalments(v, year?.start_date || "").map((x) => ({ ...x, percent: String(x.percent) })) }))}>
                   <SelectTrigger className="h-8 w-44 border-gray-200 text-sm"><SelectValue placeholder="Use a plan" /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="yearly">Once a year</SelectItem>
@@ -1113,13 +1188,28 @@ export default function FeeManagement({ sub_modules = [] }: FeeManagementProps) 
                   <Input value={ins.label} onChange={(e) => setDraft((d) => ({ ...d, instalments: d.instalments.map((x, j) => (j === i ? { ...x, label: e.target.value } : x)) }))} className="h-10 flex-1 border-gray-200 focus:border-primary" />
                   <Input type="date" value={ins.due_on} onChange={(e) => setDraft((d) => ({ ...d, instalments: d.instalments.map((x, j) => (j === i ? { ...x, due_on: e.target.value } : x)) }))} className="h-10 w-44 border-gray-200 focus:border-primary" />
                   <div className="relative w-24">
-                    <Input value={ins.percent} onChange={(e) => setDraft((d) => ({ ...d, instalments: d.instalments.map((x, j) => (j === i ? { ...x, percent: e.target.value } : x)) }))} inputMode="numeric" className="h-10 pr-7 border-gray-200 focus:border-primary font-mono" />
-                    <span className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm">%</span>
+                    <Input value={ins.percent} onChange={(e) => setDraft((d) => ({ ...d, instalments: d.instalments.map((x, j) => (j === i ? { ...x, percent: e.target.value } : x)) }))} inputMode="numeric" className={`h-10 ${draft.split === "weight" ? "pr-12" : "pr-7"} border-gray-200 focus:border-primary font-mono`} />
+                    <span className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm">{draft.split === "weight" ? "share" : "%"}</span>
                   </div>
                 </div>
               ))}
-              <div className={`text-sm text-right ${draft.instalments.reduce((a, x) => a + (parseInt(x.percent, 10) || 0), 0) === 100 ? "text-gray-600" : "text-red-600"}`}>
-                Adds up to {draft.instalments.reduce((a, x) => a + (parseInt(x.percent, 10) || 0), 0)}%
+              <div className="flex items-center justify-between gap-3">
+                <Select value={draft.split} onValueChange={(v) => setDraft((d) => ({ ...d, split: v as "percent" | "weight", instalments: d.instalments.map((x) => ({ ...x, percent: v === "weight" ? "1" : String(Math.floor(100 / Math.max(d.instalments.length, 1))) })) }))}>
+                  <SelectTrigger className="h-8 w-52 border-gray-200 text-sm"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="percent">Split by percent</SelectItem>
+                    <SelectItem value="weight">Split by shares (equal = 1 each)</SelectItem>
+                  </SelectContent>
+                </Select>
+                {draft.split === "weight" ? (
+                  <div className="text-sm text-right text-gray-600">
+                    {draft.instalments.length} instalments, {draft.instalments.reduce((a, x) => a + (parseInt(x.percent, 10) || 0), 0)} shares; exact to the paisa
+                  </div>
+                ) : (
+                  <div className={`text-sm text-right ${draft.instalments.reduce((a, x) => a + (parseInt(x.percent, 10) || 0), 0) === 100 ? "text-gray-600" : "text-red-600"}`}>
+                    Adds up to {draft.instalments.reduce((a, x) => a + (parseInt(x.percent, 10) || 0), 0)}%
+                  </div>
+                )}
               </div>
             </div>
             <div className="space-y-3">
@@ -1303,6 +1393,7 @@ export default function FeeManagement({ sub_modules = [] }: FeeManagementProps) 
       </Dialog>
       <RefundDialog payment={refunding} onClose={() => setRefunding(null)} onDone={() => { if (student) loadAccount(student); loadToday(); }} />
       <VoidInvoiceDialog invoice={voiding} onClose={() => setVoiding(null)} onDone={refreshCounter} />
+      <WaiveLateFeeDialog invoice={waiving} onClose={() => setWaiving(null)} onDone={refreshCounter} />
       <CancelReceiptDialog payment={cancelling} onClose={() => setCancelling(null)} onDone={refreshCounter} />
       <AdHocInvoiceDialog open={adHocOpen} studentId={student?.id || null} studentName={student?.name || ""} yearId={year?.id || null} heads={heads} onClose={() => setAdHocOpen(false)} onDone={refreshCounter} />
     </div>
