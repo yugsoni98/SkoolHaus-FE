@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { createStudent, addGuardian, splitName, setIdentity, possibleDuplicates, readmitStudent, type PupilMatch, type Relation } from "../lib/api/people";
+import { createStudent, addGuardian, splitName, setIdentity, possibleDuplicates, readmitStudent, carriedOverLines, type PupilMatch, type Relation } from "../lib/api/people";
 import ExistingPupilStep from "./ExistingPupilStep";
 import { StudentGovCard, EMPTY_GOV, govErrors, govProfile, type GovFields } from "./StudentGovFields";
 import { activeYear, listClasses, listYears, text, type SchoolClass } from "../lib/api/academic";
@@ -216,8 +216,20 @@ export default function StudentForm({ open, onOpenChange, studentData, mode, onS
     setCurrentStep(prev => Math.max(prev - 1, 1));
   };
 
-  const finish = (message: string) => {
-    toast.success(message);
+  const finish = (message: string, details: string[] = []) => {
+    if (details.length) {
+      // What was set up again for a pupil who came back stays up long enough to read.
+      toast.success(message, {
+        duration: 12000,
+        description: (
+          <ul className="mt-1 space-y-0.5 text-sm" data-testid="readmit-carried-over">
+            {details.map((d) => <li key={d}>{d}</li>)}
+          </ul>
+        ),
+      });
+    } else {
+      toast.success(message);
+    }
     onSaved?.();
     onOpenChange(false);
     setCurrentStep(1);
@@ -321,12 +333,12 @@ export default function StudentForm({ open, onOpenChange, studentData, mode, onS
     const roll = parseInt(formData.rollNumber, 10);
     setSaving(true);
     try {
-      await readmitStudent(
+      const back = await readmitStudent(
         m.student_id,
         { section_id: section.id, roll_number: Number.isFinite(roll) && roll > 0 ? roll : null, rte: formData.rteStatus === 'Yes' },
         'Admitted again from the student form',
       );
-      finish(`${m.name} is admitted again on their own record`);
+      finish(`${m.name} is admitted again on their own record`, carriedOverLines(back.carried_over));
     } catch (e) {
       toast.error(errorMessage(e, 'Failed to admit the pupil again'));
     } finally {

@@ -17,6 +17,8 @@ export interface Job<R = unknown> {
   result: R | null;
   error: { code: string; message: string; details?: Record<string, unknown> } | null;
   file_url: string | null;
+  /** The file was cleared away after the school's keeping time (Settings, Platform). */
+  file_expired?: boolean;
   created_at: string | null;
   started_at: string | null;
   finished_at: string | null;
@@ -82,6 +84,7 @@ export interface FileResult { file_name?: string; file_size?: number; rows?: num
 
 /** The file a finished job made, from the starter's own short-lived link. */
 export async function jobFile(job: Job): Promise<{ blob: Blob; name: string | null }> {
+  if (job.file_expired) throw new ApiError(410, { code: "file.expired", message: "This file was kept for the school's set number of days and has been cleared away. Please make it again." });
   if (!job.file_url) throw new ApiError(404, { code: "file.not_found", message: "This file is no longer available. Please make it again." });
   const path = job.file_url.replace(/^\/api\/v1/, "");
   const res = await api.get<Response>(path, undefined, { raw: true });
