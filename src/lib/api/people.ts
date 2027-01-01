@@ -1,5 +1,6 @@
 /** Students, guardians, staff and enrolments. */
 import { ApiError, api, getSchoolId } from "./client";
+import { rupees } from "./fees";
 import { type Accepted, type OnProgress, downloadInBackground, runInBackground } from "./jobs";
 
 export interface StudentRow {
@@ -150,13 +151,54 @@ export const MATCH_REASON: Record<string, string> = {
   apaar: "Same APAAR ID",
 };
 
-/** Admit a pupil who left again, on their own record, with a new place. */
+/** What fees set up again for a pupil who came back (amounts in paise). */
+export interface FeesCarriedOver {
+  concessions: { code: string; name: string; status: string; how: "kept" | "requested" }[];
+  invoices: { id: string; number: string; label: string; due_on: string; amount: number; due: number; status: string }[];
+  paid_before_leaving: string[];
+  not_billed_while_away: number;
+  credit_used: number;
+  billed_up_to: string;
+}
+
+export interface Readmitted extends Student {
+  carried_over: { fees?: FeesCarriedOver };
+}
+
+/** Admit a pupil who left again, on their own record, with a new place. The answer says
+ * what was carried over for them, such as their fees. */
 export function readmitStudent(
   studentId: string,
   enrolment: { section_id: string; roll_number?: number | null; rte?: boolean; joined_on?: string | null },
   reason?: string | null,
-): Promise<Student> {
-  return api.post<Student>(`/people/students/${studentId}/readmit`, { enrolment, reason: reason || null });
+): Promise<Readmitted> {
+  return api.post<Readmitted>(`/people/students/${studentId}/readmit`, { enrolment, reason: reason || null });
+}
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/** The carried-over fees as short lines for the screen. Nothing when fees are off. */
+export function carriedOverLines(c: Readmitted["carried_over"] | undefined): string[] {
+  const f = c?.fees;
+  if (!f) return [];
+  const lines: string[] = [];
+  const kept = f.concessions.filter((x) => x.how === "kept").map((x) => x.name);
+  const asked = f.concessions.filter((x) => x.how === "requested");
+  if (kept.length) lines.push(`Concessions kept: ${kept.join(", ")}`);
+  const waiting = asked.filter((x) => x.status === "pending").map((x) => x.name);
+  const given = asked.filter((x) => x.status !== "pending").map((x) => x.name);
+  if (given.length) lines.push(`Concessions given again: ${given.join(", ")}`);
+  if (waiting.length) lines.push(`Concessions waiting for approval: ${waiting.join(", ")}`);
+  if (f.invoices.length) {
+    const total = f.invoices.reduce((sum, i) => sum + i.amount, 0);
+    lines.push(`${plural(f.invoices.length, "invoice", "invoices")} raised (${f.invoices.map((i) => i.label).join(", ")}), ${rupees(total)}`);
+  } else {
+    lines.push("No new invoices yet");
+  }
+  if (f.not_billed_while_away) lines.push(`${plural(f.not_billed_while_away, "instalment", "instalments")} from the time away not billed`);
+  if (f.paid_before_leaving.length) lines.push(`${plural(f.paid_before_leaving.length, "invoice", "invoices")} paid before leaving kept as paid`);
+  if (f.credit_used) lines.push(`${rupees(f.credit_used)} on account used`);
+  return lines;
 }
 
 export function updateStudent(id: string, body: Partial<Omit<Student, "id" | "school_id" | "person_id">>): Promise<Student> {
