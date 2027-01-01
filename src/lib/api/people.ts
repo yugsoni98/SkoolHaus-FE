@@ -156,6 +156,13 @@ export function splitName(full: string): { first_name: string; last_name: string
 export interface ImportResult {
   saved: number;
   valid_rows: number;
+  /** Rows that add new pupils, and rows whose admission number updates a pupil already here. */
+  to_add?: number;
+  to_update?: number;
+  /** After a save: pupils added and updated, and guardians flagged as a possible same family. */
+  added?: number;
+  updated?: number;
+  flags?: number;
   errors: { line?: number; problems?: string[]; [key: string]: unknown }[];
   error_count: number;
 }
@@ -315,4 +322,101 @@ export function updateStaff(id: string, body: { designation?: string; department
 
 export function findGuardiansByPhone(phone: string): Promise<Guardian[]> {
   return api.get<{ items: Guardian[] } | Guardian[]>("/people/guardians", { phone }).then((r) => (Array.isArray(r) ? r : r.items || []));
+}
+
+// Possible same family -------------------------------------------------------------------
+
+export interface FlagGuardian {
+  id: string;
+  name: string | null;
+  phones: string[];
+  children: number;
+  signs_in?: boolean;
+}
+
+/** An import or admission found a guardian with the same phone but another name or
+ * relation, made a new guardian instead of linking the child, and asks staff to check. */
+export interface GuardianFlag {
+  id: string;
+  status: "open" | "separate" | "merged" | string;
+  reason: "other_name" | "other_relation" | string;
+  source: "import" | "admission" | string;
+  created_at: string;
+  resolved_at: string | null;
+  student: { id: string; name: string | null; admission_number: string | null };
+  guardian: FlagGuardian;
+  other: FlagGuardian;
+}
+
+export async function listGuardianFlags(schoolId?: string | null, status: string = "open"): Promise<GuardianFlag[]> {
+  const s = schoolId || getSchoolId();
+  if (!s) return [];
+  const r = await api.get<{ items: GuardianFlag[] }>("/people/guardian-flags", { school_id: s, status });
+  return r.items || [];
+}
+
+/** separate: two different people, keep both. merge: the new guardian is the one on record. */
+export function resolveGuardianFlag(id: string, action: "separate" | "merge"): Promise<GuardianFlag> {
+  return api.post<GuardianFlag>(`/people/guardian-flags/${id}/resolve`, { action });
+}
+
+// End-of-year promotion --------------------------------------------------------------------
+
+export interface PromotionPupil {
+  enrolment_id: string;
+  student_id: string;
+  name: string;
+  admission_number: string;
+  class: string;
+  why?: string;
+}
+
+export interface PromotionClass {
+  from_class_id: string;
+  from: string;
+  from_grade: string;
+  to_class_id: string | null;
+  to: string | null;
+  leaves: boolean;
+  pupils: number;
+  promoted: number;
+  detained: number;
+  passed_out: number;
+  unplaced: number;
+}
+
+export interface PromotionResult {
+  dry_run: boolean;
+  to_year_id: string | null;
+  /** Before the year's last month a real run needs a reason. */
+  early: boolean;
+  runs_from: string;
+  counts: {
+    promoted: number;
+    detained: number;
+    held_back: number;
+    passed_out: number;
+    already_done: number;
+    finished: number;
+    unplaced: number;
+  };
+  classes: PromotionClass[];
+  /** Pupils whose published result is a fail, kept in their class unless promoted anyway. */
+  held_back: PromotionPupil[];
+  /** Pupils with no class to move into; they stay in their class for staff to place. */
+  unplaced: PromotionPupil[];
+}
+
+export function promoteYear(
+  yearId: string,
+  body: {
+    to_year_id?: string | null;
+    dry_run: boolean;
+    detain?: string[];
+    promote_anyway?: string[];
+    leaving_class_ids?: string[];
+    early_reason?: string | null;
+  },
+): Promise<PromotionResult> {
+  return api.post<PromotionResult>(`/people/years/${yearId}/promote`, body);
 }

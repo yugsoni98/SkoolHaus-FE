@@ -1,26 +1,24 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { motion, AnimatePresence } from "motion/react";
-import { 
-  ArrowLeft, 
-  ArrowRight, 
-  CheckCircle, 
+import {
+  ArrowLeft,
+  ArrowRight,
+  CheckCircle,
   Calendar,
   School,
   Users,
   BookOpen,
   Clock,
   Eye,
-  Copy,
   Plus,
   Minus,
-  Upload,
   AlertTriangle,
   X,
   Save,
-  User,
   GraduationCap,
   UserCheck,
-  RotateCcw
+  RotateCcw,
+  HelpCircle
 } from "lucide-react";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
@@ -28,13 +26,15 @@ import { Label } from "./ui/label";
 import { Card, CardContent, CardHeader, CardTitle } from "./ui/card";
 import { Badge } from "./ui/badge";
 import { Switch } from "./ui/switch";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "./ui/tabs";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "./ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "./ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
 import { Checkbox } from "./ui/checkbox";
 import { Progress } from "./ui/progress";
 import { toast } from "sonner@2.0.3";
 import SuccessAnimation from "./SuccessAnimation";
+import { errorMessage } from "../lib/api/client";
+import { rolloverYear, structure, text, type RolloverResult, type SchoolClass, type Section } from "../lib/api/academic";
+import { promoteYear, type PromotionResult } from "../lib/api/people";
 
 interface AcademicYear {
   id: string;
@@ -46,37 +46,7 @@ interface AcademicYear {
   updatedAt: string;
 }
 
-interface Class {
-  id: string;
-  name: string;
-  sections: Section[];
-}
-
-interface Section {
-  id: string;
-  name: string;
-  capacity: number;
-}
-
-interface Student {
-  id: string;
-  name: string;
-  currentClass: string;
-  currentSection: string;
-  rollNumber: string;
-  isPromoted?: boolean;
-  isRepeating?: boolean;
-  isAlumni?: boolean;
-  newClass?: string;
-  newSection?: string;
-}
-
-interface Subject {
-  id: string;
-  name: string;
-  code: string;
-  classId: string;
-}
+type ClassRow = SchoolClass & { sections: Section[] };
 
 interface MigrationWizardProps {
   baseYearId: string | null;
@@ -85,132 +55,118 @@ interface MigrationWizardProps {
   onYearCreated: (newYear: AcademicYear) => void;
 }
 
-// Mock data for demonstration
-const mockClasses: Class[] = [
-  {
-    id: "1",
-    name: "Class 1",
-    sections: [
-      { id: "1-a", name: "A", capacity: 30 },
-      { id: "1-b", name: "B", capacity: 30 }
-    ]
-  },
-  {
-    id: "2", 
-    name: "Class 2",
-    sections: [
-      { id: "2-a", name: "A", capacity: 32 },
-      { id: "2-b", name: "B", capacity: 32 }
-    ]
-  },
-  {
-    id: "10",
-    name: "Class 10",
-    sections: [
-      { id: "10-a", name: "A", capacity: 25 },
-      { id: "10-b", name: "B", capacity: 25 }
-    ]
-  },
-  {
-    id: "12",
-    name: "Class 12",
-    sections: [
-      { id: "12-a", name: "A", capacity: 30 }
-    ]
-  }
-];
+interface Choices {
+  skipSections: string[];
+  copyTeachers: boolean;
+  leavingClasses: string[];
+  promoteAnyway: string[];
+  earlyReason: string;
+}
 
-const mockStudents: Student[] = [
-  { id: "1", name: "Alice Johnson", currentClass: "Class 1", currentSection: "A", rollNumber: "101" },
-  { id: "2", name: "Bob Smith", currentClass: "Class 1", currentSection: "B", rollNumber: "102" },
-  { id: "3", name: "Carol Davis", currentClass: "Class 10", currentSection: "A", rollNumber: "1001" },
-  { id: "4", name: "David Wilson", currentClass: "Class 12", currentSection: "A", rollNumber: "1201" },
-];
-
-const mockSubjects: Subject[] = [
-  { id: "1", name: "Mathematics", code: "MATH", classId: "1" },
-  { id: "2", name: "English", code: "ENG", classId: "1" },
-  { id: "3", name: "Science", code: "SCI", classId: "2" },
-  { id: "4", name: "History", code: "HIST", classId: "10" },
-];
-
+/**
+ * Next year from this one, in two real steps: the rollover (classes, sections, subject plans,
+ * teachers, yearly holidays) and the students' promotion. Each step shows the server's own dry
+ * run, so what is previewed is what will happen; nothing is saved until Create.
+ */
 export default function MigrationWizard({ baseYearId, academicYears, onClose, onYearCreated }: MigrationWizardProps) {
   const [currentStep, setCurrentStep] = useState(1);
   const [isLoading, setIsLoading] = useState(false);
   const [showSuccess, setShowSuccess] = useState(false);
-  
+  const [previewing, setPreviewing] = useState(false);
+  const [doneMessage, setDoneMessage] = useState("");
+
   // Step 1: Base & New Year
-  const [selectedBaseYear, setSelectedBaseYear] = useState<string>(baseYearId || "");
-  const [newYearData, setNewYearData] = useState(() => {
-    const currentYear = new Date().getFullYear();
-    const nextYear = currentYear + 1;
-    return {
-      name: `${currentYear}-${nextYear.toString().slice(-2)}`,
-      startDate: `${currentYear}-04-01`,
-      endDate: `${nextYear}-03-31`,
-      status: "Active" as const
-    };
+  const startYear = baseYearId || academicYears.find((y) => y.status === 'Active')?.id || academicYears[0]?.id || "";
+  const [selectedBaseYear, setSelectedBaseYear] = useState<string>(startYear);
+  const [newYearData, setNewYearData] = useState({ name: "", startDate: "", endDate: "" });
+
+  // Step 2: Classes & Sections (from the base year)
+  const [classes, setClasses] = useState<ClassRow[]>([]);
+
+  // Choices sent with the dry runs and with the real run
+  const [choices, setChoices] = useState<Choices>({
+    skipSections: [],
+    copyTeachers: true,
+    leavingClasses: [],
+    promoteAnyway: [],
+    earlyReason: "",
   });
 
-  // Step 2: Classes & Sections
-  const [copyClassesSections, setCopyClassesSections] = useState(true);
-  const [selectedClasses, setSelectedClasses] = useState<Class[]>(mockClasses);
+  // The server's previews
+  const [rollover, setRollover] = useState<RolloverResult | null>(null);
+  const [promotion, setPromotion] = useState<PromotionResult | null>(null);
 
-  // Step 3: Student Promotion
-  const [autoPromote, setAutoPromote] = useState(true);
-  const [allowRepeats, setAllowRepeats] = useState(true);
-  const [students, setStudents] = useState<Student[]>(mockStudents);
-
-  // Step 4: Subjects & Syllabus
-  const [copySubjects, setCopySubjects] = useState(true);
-  const [copySyllabus, setCopySyllabus] = useState(false);
-  const [selectedSubjects, setSelectedSubjects] = useState<Subject[]>(mockSubjects);
-
-  // Step 5: Timetable
-  const [copyTimetable, setCopyTimetable] = useState(false);
-
-  // Step 6: Review & Create
-  const [archivePrevious, setArchivePrevious] = useState(true);
+  const alreadyRolled = !!rollover && !rollover.created && !!rollover.new_year_id;
 
   const steps = [
     { id: 1, title: "Base & New Year", icon: Calendar },
     { id: 2, title: "Classes & Sections", icon: School },
     { id: 3, title: "Student Promotion", icon: Users },
-    { id: 4, title: "Subjects & Syllabus", icon: BookOpen },
+    { id: 4, title: "Subjects & Teachers", icon: BookOpen },
     { id: 5, title: "Timetable", icon: Clock },
     { id: 6, title: "Review & Create", icon: CheckCircle }
   ];
 
   const progressPercentage = (currentStep / steps.length) * 100;
 
+  // Load the base year's classes and the rollover's defaults (name and dates).
   useEffect(() => {
-    // Auto-promote students when enabled
-    if (autoPromote) {
-      setStudents(prev => prev.map(student => {
-        const currentClassNum = parseInt(student.currentClass.replace('Class ', ''));
-        
-        if (currentClassNum === 12) {
-          return { ...student, isAlumni: true, newClass: "Alumni", newSection: "" };
-        } else {
-          return { 
-            ...student, 
-            isPromoted: true, 
-            newClass: `Class ${currentClassNum + 1}`,
-            newSection: student.currentSection 
-          };
-        }
-      }));
-    } else {
-      setStudents(prev => prev.map(student => ({
-        ...student,
-        isPromoted: false,
-        isRepeating: false,
-        isAlumni: false,
-        newClass: student.currentClass,
-        newSection: student.currentSection
-      })));
+    if (!selectedBaseYear) return;
+    let live = true;
+    (async () => {
+      try {
+        setPreviewing(true);
+        const [tree, dry] = await Promise.all([
+          structure(selectedBaseYear),
+          rolloverYear(selectedBaseYear, { dry_run: true }),
+        ]);
+        if (!live) return;
+        setClasses(tree.classes || []);
+        setRollover(dry);
+        setNewYearData({ name: dry.year.name, startDate: dry.year.start_date, endDate: dry.year.end_date });
+        setChoices((c) => ({ ...c, skipSections: [], leavingClasses: [], promoteAnyway: [] }));
+        setPromotion(null);
+      } catch (e) {
+        if (live) toast.error(errorMessage(e, "Couldn't read this year's classes"));
+      } finally {
+        if (live) setPreviewing(false);
+      }
+    })();
+    return () => { live = false; };
+  }, [selectedBaseYear]);
+
+  /** Ask the server again what the rollover and the promotion would do with these choices. */
+  const refreshPreview = useCallback(async () => {
+    if (!selectedBaseYear) return;
+    try {
+      setPreviewing(true);
+      const dry = await rolloverYear(selectedBaseYear, {
+        dry_run: true,
+        name: newYearData.name || null,
+        start_date: newYearData.startDate || null,
+        end_date: newYearData.endDate || null,
+        copy_teachers: choices.copyTeachers,
+        skip_section_ids: choices.skipSections,
+      });
+      setRollover(dry);
+      const promo = await promoteYear(selectedBaseYear, {
+        dry_run: true,
+        to_year_id: dry.new_year_id,
+        leaving_class_ids: choices.leavingClasses,
+        promote_anyway: choices.promoteAnyway,
+      });
+      setPromotion(promo);
+    } catch (e) {
+      toast.error(errorMessage(e, "Couldn't work out the preview"));
+    } finally {
+      setPreviewing(false);
     }
-  }, [autoPromote]);
+  }, [selectedBaseYear, newYearData, choices.copyTeachers, choices.skipSections, choices.leavingClasses, choices.promoteAnyway]);
+
+  useEffect(() => {
+    if (currentStep >= 3) refreshPreview();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentStep, choices.leavingClasses, choices.promoteAnyway]);
 
   const handleNext = () => {
     if (currentStep < steps.length) {
@@ -226,62 +182,77 @@ export default function MigrationWizard({ baseYearId, academicYears, onClose, on
 
   const handleCreateYear = async () => {
     setIsLoading(true);
-    
-    // Simulate API call
-    setTimeout(() => {
+    try {
+      const made = await rolloverYear(selectedBaseYear, {
+        dry_run: false,
+        name: newYearData.name || null,
+        start_date: newYearData.startDate || null,
+        end_date: newYearData.endDate || null,
+        copy_teachers: choices.copyTeachers,
+        skip_section_ids: choices.skipSections,
+      });
+      const promoted = await promoteYear(selectedBaseYear, {
+        dry_run: false,
+        to_year_id: made.new_year_id,
+        leaving_class_ids: choices.leavingClasses,
+        promote_anyway: choices.promoteAnyway,
+        early_reason: promotion?.early ? choices.earlyReason.trim() : null,
+      });
+      const c = promoted.counts;
+      setDoneMessage(
+        `${made.year.name}: ${c.promoted} promoted, ${c.detained} repeating, ${c.passed_out} passed out` +
+          (c.unplaced ? `, ${c.unplaced} waiting to be placed` : "") +
+          (promoted.early ? ". Students stay in this year's classes until it ends." : "."),
+      );
+      setShowSuccess(true);
       const newYear: AcademicYear = {
-        id: Date.now().toString(),
-        name: newYearData.name,
-        startDate: newYearData.startDate,
-        endDate: newYearData.endDate,
-        status: newYearData.status,
+        id: String(made.new_year_id || ""),
+        name: made.year.name,
+        startDate: made.year.start_date,
+        endDate: made.year.end_date,
+        status: 'Planned',
         createdAt: new Date().toISOString().split('T')[0],
         updatedAt: new Date().toISOString().split('T')[0]
       };
-
-      setIsLoading(false);
-      setShowSuccess(true);
-      
-      // Auto close success animation and complete wizard
       setTimeout(() => {
         onYearCreated(newYear);
       }, 3500);
-    }, 2000);
+    } catch (e) {
+      toast.error(errorMessage(e, "The new year couldn't be made"));
+      refreshPreview();
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   const validateCurrentStep = () => {
     switch (currentStep) {
       case 1:
-        return newYearData.name.trim() && newYearData.startDate && newYearData.endDate;
+        return !!selectedBaseYear && !!newYearData.name.trim() && !!newYearData.startDate && !!newYearData.endDate;
       case 2:
-        return !copyClassesSections || selectedClasses.length > 0;
+        return classes.length > 0;
       case 3:
-        return true; // Always valid
-      case 4:
-        return !copySubjects || selectedSubjects.length > 0;
-      case 5:
-        return true; // Always valid
       case 6:
-        return true; // Always valid
+        return !!promotion && !previewing && (!promotion.early || choices.earlyReason.trim().length >= 10);
       default:
         return true;
     }
   };
 
   const getStepSummary = () => {
-    const promotedCount = students.filter(s => s.isPromoted).length;
-    const repeatingCount = students.filter(s => s.isRepeating).length;
-    const alumniCount = students.filter(s => s.isAlumni).length;
-
+    const c = promotion?.counts;
+    const pupils = (promotion?.classes || []).reduce((sum, k) => sum + k.pupils, 0);
+    const keptSections = classes.reduce(
+      (sum, cls) => sum + cls.sections.filter((s) => !choices.skipSections.includes(s.id)).length, 0);
     return {
-      classes: copyClassesSections ? selectedClasses.length : 0,
-      sections: copyClassesSections ? selectedClasses.reduce((sum, cls) => sum + cls.sections.length, 0) : 0,
-      students: students.length,
-      promoted: promotedCount,
-      repeating: repeatingCount,
-      alumni: alumniCount,
-      subjects: copySubjects ? selectedSubjects.length : 0,
-      timetable: copyTimetable ? "Yes" : "No"
+      classes: rollover?.counts.classes ?? classes.length,
+      sections: rollover?.counts.sections ?? keptSections,
+      students: pupils,
+      promoted: c?.promoted ?? 0,
+      repeating: c?.detained ?? 0,
+      alumni: c?.passed_out ?? 0,
+      subjects: rollover?.counts.plan_lines ?? 0,
+      unplaced: c?.unplaced ?? 0,
     };
   };
 
@@ -297,7 +268,7 @@ export default function MigrationWizard({ baseYearId, academicYears, onClose, on
                 Academic Year Migration Wizard
               </DialogTitle>
               <p id="migration-wizard-description" className="sr-only">
-                A step-by-step wizard to create a new academic year and migrate data from previous years including classes, sections, students, subjects, and timetables.
+                A step-by-step wizard to make the next academic year from this one and promote its students, previewing each step before anything is saved.
               </p>
               <div className="space-y-4">
                 {/* Progress Bar */}
@@ -314,8 +285,8 @@ export default function MigrationWizard({ baseYearId, academicYears, onClose, on
                   {steps.map((step, index) => (
                     <div key={step.id} className="flex items-center">
                       <div className={`flex items-center justify-center w-10 h-10 rounded-full border-2 transition-all duration-300 ${
-                        currentStep >= step.id 
-                          ? 'bg-white text-skoolhaus-blue border-white' 
+                        currentStep >= step.id
+                          ? 'bg-white text-skoolhaus-blue border-white'
                           : 'border-white/50 text-white/70'
                       }`}>
                         {currentStep > step.id ? (
@@ -347,53 +318,54 @@ export default function MigrationWizard({ baseYearId, academicYears, onClose, on
 
           {/* Content */}
           <div className="p-6 max-h-[60vh] overflow-y-auto">
+            {previewing && (
+              <div className="flex items-center justify-center gap-2 text-sm text-gray-500 mb-4">
+                <div className="w-4 h-4 border-2 border-gray-300 border-t-skoolhaus-blue rounded-full animate-spin" />
+                Working out the preview...
+              </div>
+            )}
             <AnimatePresence mode="wait">
-              {currentStep === 1 && <Step1BaseYear 
+              {currentStep === 1 && <Step1BaseYear
                 selectedBaseYear={selectedBaseYear}
                 setSelectedBaseYear={setSelectedBaseYear}
                 newYearData={newYearData}
                 setNewYearData={setNewYearData}
                 academicYears={academicYears}
+                alreadyRolled={alreadyRolled}
+                rolledName={rollover?.year.name}
               />}
-              {currentStep === 2 && <Step2ClassesSections 
-                copyClassesSections={copyClassesSections}
-                setCopyClassesSections={setCopyClassesSections}
-                selectedClasses={selectedClasses}
-                setSelectedClasses={setSelectedClasses}
+              {currentStep === 2 && <Step2ClassesSections
+                classes={classes}
+                skipSections={choices.skipSections}
+                setSkipSections={(ids: string[]) => setChoices((c) => ({ ...c, skipSections: ids }))}
+                rollover={rollover}
+                alreadyRolled={alreadyRolled}
               />}
-              {currentStep === 3 && <Step3StudentPromotion 
-                autoPromote={autoPromote}
-                setAutoPromote={setAutoPromote}
-                allowRepeats={allowRepeats}
-                setAllowRepeats={setAllowRepeats}
-                students={students}
-                setStudents={setStudents}
+              {currentStep === 3 && <Step3StudentPromotion
+                promotion={promotion}
+                choices={choices}
+                setChoices={setChoices}
               />}
-              {currentStep === 4 && <Step4Subjects 
-                copySubjects={copySubjects}
-                setCopySubjects={setCopySubjects}
-                copySyllabus={copySyllabus}
-                setCopySyllabus={setCopySyllabus}
-                selectedSubjects={selectedSubjects}
-                setSelectedSubjects={setSelectedSubjects}
+              {currentStep === 4 && <Step4Subjects
+                copyTeachers={choices.copyTeachers}
+                setCopyTeachers={(v: boolean) => setChoices((c) => ({ ...c, copyTeachers: v }))}
+                rollover={rollover}
+                alreadyRolled={alreadyRolled}
               />}
-              {currentStep === 5 && <Step5Timetable 
-                copyTimetable={copyTimetable}
-                setCopyTimetable={setCopyTimetable}
-              />}
-              {currentStep === 6 && <Step6Review 
+              {currentStep === 5 && <Step5Timetable rollover={rollover} />}
+              {currentStep === 6 && <Step6Review
                 summary={getStepSummary()}
-                archivePrevious={archivePrevious}
-                setArchivePrevious={setArchivePrevious}
                 newYearData={newYearData}
+                promotion={promotion}
+                alreadyRolled={alreadyRolled}
               />}
             </AnimatePresence>
           </div>
 
           {/* Footer with Glassmorphism */}
           <div className="sticky bottom-0 bg-white/80 backdrop-blur-lg border-t border-gray-200/50 p-4 flex justify-between items-center">
-            <Button 
-              variant="outline" 
+            <Button
+              variant="outline"
               onClick={currentStep === 1 ? onClose : handleBack}
               className="flex items-center gap-2"
             >
@@ -406,7 +378,7 @@ export default function MigrationWizard({ baseYearId, academicYears, onClose, on
             </div>
 
             {currentStep < steps.length ? (
-              <Button 
+              <Button
                 onClick={handleNext}
                 disabled={!validateCurrentStep()}
                 className="modern-button bg-gradient-to-r from-skoolhaus-orange to-skoolhaus-blue text-white shadow-lg hover:shadow-xl"
@@ -415,7 +387,7 @@ export default function MigrationWizard({ baseYearId, academicYears, onClose, on
                 <ArrowRight className="w-4 h-4 ml-2" />
               </Button>
             ) : (
-              <Button 
+              <Button
                 onClick={handleCreateYear}
                 disabled={isLoading || !validateCurrentStep()}
                 className="modern-button bg-gradient-to-r from-skoolhaus-green to-skoolhaus-blue text-white shadow-lg hover:shadow-xl"
@@ -428,7 +400,7 @@ export default function MigrationWizard({ baseYearId, academicYears, onClose, on
                 ) : (
                   <>
                     <Save className="w-4 h-4 mr-2" />
-                    Create Academic Year
+                    {alreadyRolled ? "Promote Students" : "Create Academic Year"}
                   </>
                 )}
               </Button>
@@ -442,7 +414,7 @@ export default function MigrationWizard({ baseYearId, academicYears, onClose, on
     {showSuccess && (
       <SuccessAnimation
         title="Academic Year Created!"
-        message={`${newYearData.name} has been successfully created with all migrated data.`}
+        message={doneMessage}
         onComplete={() => {
           // This will be called after the animation completes
           setShowSuccess(false);
@@ -454,7 +426,7 @@ export default function MigrationWizard({ baseYearId, academicYears, onClose, on
 
 // Step Components
 
-function Step1BaseYear({ selectedBaseYear, setSelectedBaseYear, newYearData, setNewYearData, academicYears }: any) {
+function Step1BaseYear({ selectedBaseYear, setSelectedBaseYear, newYearData, setNewYearData, academicYears, alreadyRolled, rolledName }: any) {
   return (
     <motion.div
       key="step1"
@@ -465,35 +437,36 @@ function Step1BaseYear({ selectedBaseYear, setSelectedBaseYear, newYearData, set
     >
       <div className="text-center mb-6">
         <h2 className="text-xl font-semibold mb-2">Base Year & New Year Setup</h2>
-        <p className="text-gray-600">Select a base year to copy from and configure your new academic year</p>
+        <p className="text-gray-600">Select the year to copy from and configure your new academic year</p>
       </div>
 
       <div className="grid md:grid-cols-2 gap-6">
         {/* Base Year Selection */}
         <Card>
           <CardHeader>
-            <CardTitle className="text-lg">Base Academic Year (Optional)</CardTitle>
+            <CardTitle className="text-lg">Base Academic Year</CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
             <Label>Select base year to copy data from:</Label>
-            <Select value={selectedBaseYear || "none"} onValueChange={(value) => setSelectedBaseYear(value === "none" ? "" : value)}>
+            <Select value={selectedBaseYear || undefined} onValueChange={(value) => setSelectedBaseYear(value)}>
               <SelectTrigger>
-                <SelectValue placeholder="No base year (start fresh)" />
+                <SelectValue placeholder="Choose a year" />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="none">No base year (start fresh)</SelectItem>
-                {academicYears.map((year) => (
+                {academicYears.map((year: AcademicYear) => (
                   <SelectItem key={year.id} value={year.id}>
                     {year.name} ({year.status})
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
-            
-            {selectedBaseYear && selectedBaseYear !== "none" && (
+
+            {selectedBaseYear && (
               <div className="bg-blue-50 p-3 rounded-lg">
                 <p className="text-sm text-blue-700">
-                  Data from the selected base year will be copied to the new academic year.
+                  {alreadyRolled
+                    ? `This year was already copied into ${rolledName}. The wizard will promote its students into that year.`
+                    : "Classes, sections, subject plans, teachers and yearly holidays of this year will be copied to the new academic year."}
                 </p>
               </div>
             )}
@@ -511,8 +484,9 @@ function Step1BaseYear({ selectedBaseYear, setSelectedBaseYear, newYearData, set
               <Input
                 id="yearName"
                 value={newYearData.name}
-                onChange={(e) => setNewYearData(prev => ({ ...prev, name: e.target.value }))}
-                placeholder="e.g., 2024-25"
+                disabled={alreadyRolled}
+                onChange={(e) => setNewYearData((prev: any) => ({ ...prev, name: e.target.value }))}
+                placeholder="e.g., 2027-28"
               />
             </div>
 
@@ -523,7 +497,8 @@ function Step1BaseYear({ selectedBaseYear, setSelectedBaseYear, newYearData, set
                   id="startDate"
                   type="date"
                   value={newYearData.startDate}
-                  onChange={(e) => setNewYearData(prev => ({ ...prev, startDate: e.target.value }))}
+                  disabled={alreadyRolled}
+                  onChange={(e) => setNewYearData((prev: any) => ({ ...prev, startDate: e.target.value }))}
                 />
               </div>
               <div>
@@ -532,25 +507,18 @@ function Step1BaseYear({ selectedBaseYear, setSelectedBaseYear, newYearData, set
                   id="endDate"
                   type="date"
                   value={newYearData.endDate}
-                  onChange={(e) => setNewYearData(prev => ({ ...prev, endDate: e.target.value }))}
+                  disabled={alreadyRolled}
+                  onChange={(e) => setNewYearData((prev: any) => ({ ...prev, endDate: e.target.value }))}
                 />
               </div>
             </div>
 
             <div>
               <Label>Status</Label>
-              <Select 
-                value={newYearData.status} 
-                onValueChange={(value) => setNewYearData(prev => ({ ...prev, status: value as any }))}
-              >
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="Active">Active</SelectItem>
-                  <SelectItem value="Planned">Planned</SelectItem>
-                </SelectContent>
-              </Select>
+              <div className="mt-2 flex items-center gap-2">
+                <Badge className="bg-blue-100 text-blue-700">Planned</Badge>
+                <span className="text-sm text-gray-500">Set it as current when the year begins.</span>
+              </div>
             </div>
           </CardContent>
         </Card>
@@ -559,30 +527,15 @@ function Step1BaseYear({ selectedBaseYear, setSelectedBaseYear, newYearData, set
   );
 }
 
-function Step2ClassesSections({ copyClassesSections, setCopyClassesSections, selectedClasses, setSelectedClasses }: any) {
+function Step2ClassesSections({ classes, skipSections, setSkipSections, rollover, alreadyRolled }: any) {
   const [expandedClass, setExpandedClass] = useState<string | null>(null);
+  const moves: Record<string, any> = {};
+  for (const p of rollover?.promotion || []) if (p.from_class_id) moves[p.from_class_id] = p;
 
-  const handleAddSection = (classId: string) => {
-    setSelectedClasses((prev: Class[]) => prev.map(cls => 
-      cls.id === classId 
-        ? {
-            ...cls,
-            sections: [...cls.sections, {
-              id: `${classId}-${Date.now()}`,
-              name: String.fromCharCode(65 + cls.sections.length),
-              capacity: 30
-            }]
-          }
-        : cls
-    ));
-  };
-
-  const handleRemoveSection = (classId: string, sectionId: string) => {
-    setSelectedClasses((prev: Class[]) => prev.map(cls => 
-      cls.id === classId 
-        ? { ...cls, sections: cls.sections.filter(s => s.id !== sectionId) }
-        : cls
-    ));
+  const toggle = (sectionId: string) => {
+    setSkipSections(skipSections.includes(sectionId)
+      ? skipSections.filter((id: string) => id !== sectionId)
+      : [...skipSections, sectionId]);
   };
 
   return (
@@ -595,43 +548,54 @@ function Step2ClassesSections({ copyClassesSections, setCopyClassesSections, sel
     >
       <div className="text-center mb-6">
         <h2 className="text-xl font-semibold mb-2">Classes & Sections</h2>
-        <p className="text-gray-600">Configure which classes and sections to copy to the new academic year</p>
+        <p className="text-gray-600">Every class is copied; leave out any section you won't run next year</p>
       </div>
 
       <Card>
         <CardHeader>
           <div className="flex items-center justify-between">
             <CardTitle>Copy Classes & Sections</CardTitle>
-            <Switch 
-              checked={copyClassesSections}
-              onCheckedChange={setCopyClassesSections}
-            />
+            <Badge variant="secondary">{classes.length} classes</Badge>
           </div>
         </CardHeader>
-        
-        {copyClassesSections && (
-          <CardContent>
-            <div className="space-y-4">
-              {selectedClasses.map((cls) => (
+        <CardContent>
+          {alreadyRolled && (
+            <div className="bg-blue-50 p-3 rounded-lg mb-4">
+              <p className="text-sm text-blue-700">The new year's classes already exist; change them from Classes and Sections.</p>
+            </div>
+          )}
+          <div className="space-y-4">
+            {classes.map((cls: ClassRow) => {
+              const move = moves[cls.id];
+              const kept = cls.sections.filter((s) => !skipSections.includes(s.id)).length;
+              return (
                 <Card key={cls.id} className="border-l-4 border-l-skoolhaus-blue">
                   <CardContent className="p-4">
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-3">
                         <School className="w-5 h-5 text-skoolhaus-blue" />
                         <div>
-                          <h3 className="font-medium">{cls.name}</h3>
+                          <h3 className="font-medium">{text(cls.name) || cls.grade_level}</h3>
                           <p className="text-sm text-gray-500">
-                            {cls.sections.length} sections
+                            {kept} of {cls.sections.length} sections
+                            {move && (
+                              <> · students move to {move.leaves ? "leaving school" : move.to ? text(move.to) : "no class yet"}</>
+                            )}
                           </p>
                         </div>
                       </div>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => setExpandedClass(expandedClass === cls.id ? null : cls.id)}
-                      >
-                        <Eye className="w-4 h-4" />
-                      </Button>
+                      <div className="flex items-center gap-2">
+                        {move?.unplaced && (
+                          <Badge className="bg-yellow-100 text-yellow-700">No next class</Badge>
+                        )}
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => setExpandedClass(expandedClass === cls.id ? null : cls.id)}
+                        >
+                          <Eye className="w-4 h-4" />
+                        </Button>
+                      </div>
                     </div>
 
                     {expandedClass === cls.id && (
@@ -643,61 +607,59 @@ function Step2ClassesSections({ copyClassesSections, setCopyClassesSections, sel
                       >
                         <div className="flex items-center justify-between mb-3">
                           <h4 className="font-medium">Sections</h4>
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => handleAddSection(cls.id)}
-                          >
-                            <Plus className="w-4 h-4 mr-1" />
-                            Add Section
-                          </Button>
                         </div>
-                        
+
                         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                          {cls.sections.map((section) => (
-                            <div key={section.id} className="flex items-center justify-between bg-gray-50 p-3 rounded-lg">
-                              <div>
-                                <span className="font-medium">Section {section.name}</span>
-                                <p className="text-sm text-gray-500">Capacity: {section.capacity}</p>
+                          {cls.sections.map((section) => {
+                            const skipped = skipSections.includes(section.id);
+                            return (
+                              <div key={section.id} className={`flex items-center justify-between p-3 rounded-lg ${skipped ? 'bg-gray-100 opacity-60' : 'bg-gray-50'}`}>
+                                <div>
+                                  <span className="font-medium">Section {section.name}</span>
+                                  <p className="text-sm text-gray-500">
+                                    {skipped ? "Not copied" : `Capacity: ${section.hard_limit ?? "-"}`}
+                                  </p>
+                                </div>
+                                {!alreadyRolled && (
+                                  <Button
+                                    size="sm"
+                                    variant="ghost"
+                                    onClick={() => toggle(section.id)}
+                                    className={skipped ? "text-skoolhaus-blue" : "text-red-500 hover:text-red-700"}
+                                  >
+                                    {skipped ? <Plus className="w-4 h-4" /> : <Minus className="w-4 h-4" />}
+                                  </Button>
+                                )}
                               </div>
-                              {cls.sections.length > 1 && (
-                                <Button
-                                  size="sm"
-                                  variant="ghost"
-                                  onClick={() => handleRemoveSection(cls.id, section.id)}
-                                  className="text-red-500 hover:text-red-700"
-                                >
-                                  <Minus className="w-4 h-4" />
-                                </Button>
-                              )}
-                            </div>
-                          ))}
+                            );
+                          })}
                         </div>
                       </motion.div>
                     )}
                   </CardContent>
                 </Card>
-              ))}
-            </div>
-          </CardContent>
-        )}
+              );
+            })}
+          </div>
+        </CardContent>
       </Card>
     </motion.div>
   );
 }
 
-function Step3StudentPromotion({ autoPromote, setAutoPromote, allowRepeats, setAllowRepeats, students, setStudents }: any) {
-  const [activeTab, setActiveTab] = useState("auto");
-
-  const handleStudentPromotionChange = (studentId: string, field: string, value: any) => {
-    setStudents((prev: Student[]) => prev.map(s => 
-      s.id === studentId ? { ...s, [field]: value } : s
-    ));
-  };
-
-  const promotedCount = students.filter((s: Student) => s.isPromoted).length;
-  const repeatingCount = students.filter((s: Student) => s.isRepeating).length;
-  const alumniCount = students.filter((s: Student) => s.isAlumni).length;
+function Step3StudentPromotion({ promotion, choices, setChoices }: { promotion: PromotionResult | null; choices: Choices; setChoices: (f: (c: Choices) => Choices) => void }) {
+  const toggleLeaving = (classId: string, on: boolean) =>
+    setChoices((c) => ({
+      ...c,
+      leavingClasses: on ? [...c.leavingClasses, classId] : c.leavingClasses.filter((id) => id !== classId),
+    }));
+  const toggleAnyway = (enrolmentId: string, on: boolean) =>
+    setChoices((c) => ({
+      ...c,
+      promoteAnyway: on ? [...c.promoteAnyway, enrolmentId] : c.promoteAnyway.filter((id) => id !== enrolmentId),
+    }));
+  const counts = promotion?.counts;
+  const heldIds = new Set((promotion?.held_back || []).map((h) => h.enrolment_id));
 
   return (
     <motion.div
@@ -709,106 +671,124 @@ function Step3StudentPromotion({ autoPromote, setAutoPromote, allowRepeats, setA
     >
       <div className="text-center mb-6">
         <h2 className="text-xl font-semibold mb-2">Student Promotion</h2>
-        <p className="text-gray-600">Configure how students should be promoted to the new academic year</p>
+        <p className="text-gray-600">Where each class moves, worked out from your real students</p>
       </div>
 
-      <Tabs value={activeTab} onValueChange={setActiveTab}>
-        <TabsList className="grid w-full grid-cols-2">
-          <TabsTrigger value="auto">Auto Promote</TabsTrigger>
-          <TabsTrigger value="manual">Manual Adjustments</TabsTrigger>
-        </TabsList>
+      {promotion?.early && (
+        <Card className="border-yellow-200">
+          <CardContent className="p-4 space-y-3">
+            <div className="flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 text-yellow-600 mt-0.5" />
+              <p className="text-sm text-yellow-700">
+                Promotion normally runs from {new Date(promotion.runs_from).toLocaleDateString()}, the year's last month.
+                Running it now places students in the new year but keeps them in this year's classes until it ends,
+                so fees, notices and attendance carry on. Give the reason to run it early.
+              </p>
+            </div>
+            <Input
+              value={choices.earlyReason}
+              onChange={(e) => setChoices((c) => ({ ...c, earlyReason: e.target.value }))}
+              placeholder="e.g., Board results are out and the new sections are ready"
+            />
+          </CardContent>
+        </Card>
+      )}
 
-        <TabsContent value="auto" className="space-y-4">
-          <Card>
-            <CardHeader>
-              <CardTitle>Automatic Promotion Settings</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="flex items-center justify-between">
+      <Card>
+        <CardHeader>
+          <CardTitle>Promotion Map</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <div className="space-y-3 max-h-64 overflow-y-auto">
+            {(promotion?.classes || []).map((k) => (
+              <div key={k.from_class_id} className="flex items-center justify-between p-3 bg-gray-50 rounded-lg">
                 <div>
-                  <Label>Enable Auto Promotion</Label>
+                  <p className="font-medium">
+                    {k.from} <ArrowRight className="w-3 h-3 inline mx-1" /> {k.leaves ? "Leaves school" : k.to || "No class yet"}
+                  </p>
                   <p className="text-sm text-gray-500">
-                    Automatically promote students to the next class
+                    {k.pupils} students · {k.promoted} promoted · {k.detained} repeating · {k.passed_out} leaving
+                    {k.unplaced ? ` · ${k.unplaced} unplaced` : ""}
                   </p>
                 </div>
-                <Switch checked={autoPromote} onCheckedChange={setAutoPromote} />
-              </div>
-
-              {autoPromote && (
-                <div className="flex items-center justify-between">
-                  <div>
-                    <Label>Allow Repeating Students</Label>
-                    <p className="text-sm text-gray-500">
-                      Enable checkbox for students to repeat current class
-                    </p>
-                  </div>
-                  <Switch checked={allowRepeats} onCheckedChange={setAllowRepeats} />
+                <div className="flex items-center gap-2">
+                  <Label className="text-sm text-gray-600">Leaves school</Label>
+                  <Switch
+                    checked={k.leaves}
+                    disabled={k.leaves && !choices.leavingClasses.includes(k.from_class_id)}
+                    onCheckedChange={(on) => toggleLeaving(k.from_class_id, on)}
+                  />
                 </div>
-              )}
-
-              <div className="bg-blue-50 p-4 rounded-lg">
-                <h4 className="font-medium text-blue-800 mb-2">Auto Promotion Rules</h4>
-                <ul className="text-sm text-blue-700 space-y-1">
-                  <li>• Class 1 → Class 2, Class 2 → Class 3, etc.</li>
-                  <li>• Class 12 → Alumni status</li>
-                  <li>• Students can be marked as repeating if enabled</li>
-                </ul>
               </div>
-            </CardContent>
-          </Card>
-        </TabsContent>
+            ))}
+          </div>
+          <div className="bg-blue-50 p-4 rounded-lg mt-4">
+            <h4 className="font-medium text-blue-800 mb-2">Promotion Rules</h4>
+            <ul className="text-sm text-blue-700 space-y-1">
+              <li>• Each class moves to the next class of the new year (Class 6 → Class 7)</li>
+              <li>• Only the school's last class, or a class you switch to "Leaves school", passes out</li>
+              <li>• With no next class yet, students stay in their class until you place them</li>
+              <li>• Students whose published result is a fail repeat unless you promote them</li>
+            </ul>
+          </div>
+        </CardContent>
+      </Card>
 
-        <TabsContent value="manual" className="space-y-4">
-          <Card>
-            <CardHeader>
-              <CardTitle>Student List</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="space-y-3 max-h-64 overflow-y-auto">
-                {students.map((student: Student) => (
-                  <div key={student.id} className="flex items-center justify-between p-3 bg-gray-50 rounded-lg">
-                    <div>
-                      <p className="font-medium">{student.name}</p>
-                      <p className="text-sm text-gray-500">
-                        {student.currentClass} - Section {student.currentSection} (Roll: {student.rollNumber})
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <Select 
-                        value={student.isAlumni ? "alumni" : student.isRepeating ? "repeat" : "promote"}
-                        onValueChange={(value) => {
-                          if (value === "alumni") {
-                            handleStudentPromotionChange(student.id, "isAlumni", true);
-                            handleStudentPromotionChange(student.id, "isPromoted", false);
-                            handleStudentPromotionChange(student.id, "isRepeating", false);
-                          } else if (value === "repeat") {
-                            handleStudentPromotionChange(student.id, "isRepeating", true);
-                            handleStudentPromotionChange(student.id, "isPromoted", false);
-                            handleStudentPromotionChange(student.id, "isAlumni", false);
-                          } else {
-                            handleStudentPromotionChange(student.id, "isPromoted", true);
-                            handleStudentPromotionChange(student.id, "isRepeating", false);
-                            handleStudentPromotionChange(student.id, "isAlumni", false);
-                          }
-                        }}
-                      >
-                        <SelectTrigger className="w-32">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="promote">Promote</SelectItem>
-                          <SelectItem value="repeat">Repeat</SelectItem>
-                          <SelectItem value="alumni">Alumni</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </div>
+      {(heldIds.size > 0 || choices.promoteAnyway.length > 0) && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Failed in the Final Result</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="space-y-3 max-h-64 overflow-y-auto">
+              {(promotion?.held_back || []).map((p) => (
+                <div key={p.enrolment_id} className="flex items-center justify-between p-3 bg-gray-50 rounded-lg">
+                  <div>
+                    <p className="font-medium">{p.name}</p>
+                    <p className="text-sm text-gray-500">{p.class} · {p.admission_number}</p>
                   </div>
-                ))}
-              </div>
-            </CardContent>
-          </Card>
-        </TabsContent>
-      </Tabs>
+                  <div className="flex items-center gap-2">
+                    <Checkbox
+                      checked={choices.promoteAnyway.includes(p.enrolment_id)}
+                      onCheckedChange={(on) => toggleAnyway(p.enrolment_id, on === true)}
+                    />
+                    <Label className="text-sm">Promote anyway</Label>
+                  </div>
+                </div>
+              ))}
+              {choices.promoteAnyway.filter((id) => !heldIds.has(id)).map((id) => (
+                <div key={id} className="flex items-center justify-between p-3 bg-gray-50 rounded-lg">
+                  <p className="text-sm text-gray-600">A student you chose to promote despite the result</p>
+                  <Button size="sm" variant="ghost" onClick={() => toggleAnyway(id, false)}>
+                    <RotateCcw className="w-4 h-4" />
+                  </Button>
+                </div>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {(promotion?.unplaced || []).length > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Waiting to be Placed</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="space-y-3 max-h-64 overflow-y-auto">
+              {(promotion?.unplaced || []).map((p) => (
+                <div key={p.enrolment_id} className="flex items-center justify-between p-3 bg-gray-50 rounded-lg">
+                  <div>
+                    <p className="font-medium">{p.name}</p>
+                    <p className="text-sm text-gray-500">{p.class} · {p.why}</p>
+                  </div>
+                  <Badge className="bg-yellow-100 text-yellow-700">Unplaced</Badge>
+                </div>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
       {/* Summary */}
       <Card>
@@ -816,36 +796,49 @@ function Step3StudentPromotion({ autoPromote, setAutoPromote, allowRepeats, setA
           <CardTitle>Promotion Summary</CardTitle>
         </CardHeader>
         <CardContent>
-          <div className="grid grid-cols-3 gap-4">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
             <div className="text-center p-3 bg-green-50 rounded-lg">
               <div className="flex items-center justify-center mb-2">
                 <UserCheck className="w-5 h-5 text-green-600" />
               </div>
-              <p className="text-2xl font-bold text-green-600">{promotedCount}</p>
+              <p className="text-2xl font-bold text-green-600">{counts?.promoted ?? 0}</p>
               <p className="text-sm text-green-700">Promoted</p>
             </div>
             <div className="text-center p-3 bg-yellow-50 rounded-lg">
               <div className="flex items-center justify-center mb-2">
                 <RotateCcw className="w-5 h-5 text-yellow-600" />
               </div>
-              <p className="text-2xl font-bold text-yellow-600">{repeatingCount}</p>
+              <p className="text-2xl font-bold text-yellow-600">{counts?.detained ?? 0}</p>
               <p className="text-sm text-yellow-700">Repeating</p>
             </div>
             <div className="text-center p-3 bg-purple-50 rounded-lg">
               <div className="flex items-center justify-center mb-2">
                 <GraduationCap className="w-5 h-5 text-purple-600" />
               </div>
-              <p className="text-2xl font-bold text-purple-600">{alumniCount}</p>
+              <p className="text-2xl font-bold text-purple-600">{counts?.passed_out ?? 0}</p>
               <p className="text-sm text-purple-700">Alumni</p>
             </div>
+            <div className="text-center p-3 bg-gray-50 rounded-lg">
+              <div className="flex items-center justify-center mb-2">
+                <HelpCircle className="w-5 h-5 text-gray-600" />
+              </div>
+              <p className="text-2xl font-bold text-gray-600">{counts?.unplaced ?? 0}</p>
+              <p className="text-sm text-gray-700">Unplaced</p>
+            </div>
           </div>
+          {!!counts?.already_done && (
+            <p className="text-sm text-gray-500 mt-3 text-center">
+              {counts.already_done} students were promoted before and are left as they are.
+            </p>
+          )}
         </CardContent>
       </Card>
     </motion.div>
   );
 }
 
-function Step4Subjects({ copySubjects, setCopySubjects, copySyllabus, setCopySyllabus, selectedSubjects, setSelectedSubjects }: any) {
+function Step4Subjects({ copyTeachers, setCopyTeachers, rollover, alreadyRolled }: any) {
+  const counts = rollover?.counts || {};
   return (
     <motion.div
       key="step4"
@@ -855,60 +848,50 @@ function Step4Subjects({ copySubjects, setCopySubjects, copySyllabus, setCopySyl
       className="space-y-6"
     >
       <div className="text-center mb-6">
-        <h2 className="text-xl font-semibold mb-2">Subjects & Syllabus</h2>
-        <p className="text-gray-600">Configure which subjects and syllabus content to copy</p>
+        <h2 className="text-xl font-semibold mb-2">Subjects & Teachers</h2>
+        <p className="text-gray-600">Each class's subject plan is copied; choose whether teachers carry over</p>
       </div>
 
       <div className="grid md:grid-cols-2 gap-6">
         <Card>
           <CardHeader>
             <div className="flex items-center justify-between">
-              <CardTitle>Copy Subjects</CardTitle>
-              <Switch checked={copySubjects} onCheckedChange={setCopySubjects} />
+              <CardTitle>Copy Subject Plans</CardTitle>
+              <Badge variant="secondary">Always</Badge>
             </div>
           </CardHeader>
-          {copySubjects && (
-            <CardContent>
-              <div className="space-y-3">
-                {selectedSubjects.map((subject: Subject) => (
-                  <div key={subject.id} className="flex items-center justify-between p-3 bg-gray-50 rounded-lg">
-                    <div>
-                      <p className="font-medium">{subject.name}</p>
-                      <p className="text-sm text-gray-500">Code: {subject.code}</p>
-                    </div>
-                    <Badge variant="secondary">{mockClasses.find(c => c.id === subject.classId)?.name}</Badge>
-                  </div>
-                ))}
+          <CardContent>
+            <div className="space-y-3">
+              <div className="flex items-center justify-between p-3 bg-gray-50 rounded-lg">
+                <p className="font-medium">Subjects across classes</p>
+                <Badge variant="secondary">{counts.plan_lines ?? 0}</Badge>
               </div>
-            </CardContent>
-          )}
+              <div className="flex items-center justify-between p-3 bg-gray-50 rounded-lg">
+                <p className="font-medium">Elective groups</p>
+                <Badge variant="secondary">{counts.subject_groups ?? 0}</Badge>
+              </div>
+            </div>
+          </CardContent>
         </Card>
 
         <Card>
           <CardHeader>
             <div className="flex items-center justify-between">
-              <CardTitle>Copy Syllabus Attachments</CardTitle>
-              <Switch checked={copySyllabus} onCheckedChange={setCopySyllabus} />
+              <CardTitle>Copy Teacher Assignments</CardTitle>
+              <Switch checked={copyTeachers} disabled={alreadyRolled} onCheckedChange={setCopyTeachers} />
             </div>
           </CardHeader>
           <CardContent className="space-y-4">
-            {copySyllabus ? (
-              <div className="space-y-3">
-                <div className="p-4 border-2 border-dashed border-gray-300 rounded-lg text-center">
-                  <Upload className="w-8 h-8 text-gray-400 mx-auto mb-2" />
-                  <p className="text-sm text-gray-600">
-                    Syllabus files will be copied from the base year
-                  </p>
-                </div>
-                <p className="text-sm text-gray-500">
-                  You can upload new syllabus files or replace existing ones later.
-                </p>
+            {copyTeachers ? (
+              <div className="flex items-center justify-between p-3 bg-gray-50 rounded-lg">
+                <p className="font-medium">Class and subject teachers</p>
+                <Badge variant="secondary">{counts.teaching_assignments ?? 0}</Badge>
               </div>
             ) : (
               <div className="text-center py-4">
-                <p className="text-gray-500">Syllabus attachments will not be copied</p>
+                <p className="text-gray-500">Teachers will not be copied</p>
                 <p className="text-sm text-gray-400 mt-1">
-                  You can upload syllabus files later from the subject management module.
+                  You can assign teachers later from Teaching Load.
                 </p>
               </div>
             )}
@@ -924,8 +907,8 @@ function Step4Subjects({ copySubjects, setCopySubjects, copySyllabus, setCopySyl
           <div>
             <h4 className="font-medium text-blue-800 mb-1">Helper Tip</h4>
             <p className="text-sm text-blue-700">
-              You can always update subjects and syllabus content later from the Subjects Management module. 
-              The migration wizard focuses on getting your basic structure ready.
+              Students' elective choices start fresh in the new year. You can change subjects later from the
+              Subjects Management module.
             </p>
           </div>
         </div>
@@ -934,13 +917,8 @@ function Step4Subjects({ copySubjects, setCopySubjects, copySyllabus, setCopySyl
   );
 }
 
-function Step5Timetable({ copyTimetable, setCopyTimetable }: any) {
-  const mockTimetable = [
-    { period: "1", monday: "Math", tuesday: "English", wednesday: "Science", thursday: "History", friday: "Art", saturday: "Sports" },
-    { period: "2", monday: "English", tuesday: "Math", wednesday: "History", thursday: "Science", friday: "Music", saturday: "Library" },
-    { period: "3", monday: "Science", tuesday: "History", wednesday: "Math", thursday: "English", friday: "PE", saturday: "-" },
-  ];
-
+function Step5Timetable({ rollover }: any) {
+  const holidays = rollover?.counts?.calendar_entries ?? 0;
   return (
     <motion.div
       key="step5"
@@ -950,94 +928,38 @@ function Step5Timetable({ copyTimetable, setCopyTimetable }: any) {
       className="space-y-6"
     >
       <div className="text-center mb-6">
-        <h2 className="text-xl font-semibold mb-2">Timetable Configuration</h2>
-        <p className="text-gray-600">Choose whether to copy the weekly timetable structure</p>
+        <h2 className="text-xl font-semibold mb-2">Timetable & Calendar</h2>
+        <p className="text-gray-600">What carries over to the new year's calendar</p>
       </div>
 
       <Card>
         <CardHeader>
           <div className="flex items-center justify-between">
             <div>
-              <CardTitle>Copy Weekly Timetable</CardTitle>
+              <CardTitle>Yearly Holidays</CardTitle>
               <p className="text-sm text-gray-500 mt-1">
-                Copy the timetable structure from the base academic year
+                Holidays marked as repeating every year are copied with next year's dates
               </p>
             </div>
-            <Switch checked={copyTimetable} onCheckedChange={setCopyTimetable} />
+            <Badge variant="secondary">{holidays}</Badge>
           </div>
         </CardHeader>
-        
-        {copyTimetable && (
-          <CardContent>
-            <div className="space-y-4">
-              <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-3">
-                <div className="flex items-center gap-2">
-                  <AlertTriangle className="w-4 h-4 text-yellow-600" />
-                  <p className="text-sm text-yellow-700">
-                    Some schedule conflicts may occur. These can be resolved later in the timetable editor.
-                  </p>
-                </div>
-              </div>
-
-              <div className="border rounded-lg overflow-hidden">
-                <h3 className="font-medium p-3 bg-gray-50 border-b">Preview: Weekly Timetable</h3>
-                <div className="overflow-x-auto">
-                  <table className="w-full text-sm">
-                    <thead>
-                      <tr className="bg-gray-50">
-                        <th className="p-2 text-left border-r">Period</th>
-                        <th className="p-2 text-left border-r">Monday</th>
-                        <th className="p-2 text-left border-r">Tuesday</th>
-                        <th className="p-2 text-left border-r">Wednesday</th>
-                        <th className="p-2 text-left border-r">Thursday</th>
-                        <th className="p-2 text-left border-r">Friday</th>
-                        <th className="p-2 text-left">Saturday</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {mockTimetable.map((row, index) => (
-                        <tr key={index} className="border-t">
-                          <td className="p-2 font-medium border-r">{row.period}</td>
-                          <td className="p-2 border-r">{row.monday}</td>
-                          <td className="p-2 border-r">{row.tuesday}</td>
-                          <td className="p-2 border-r">{row.wednesday}</td>
-                          <td className="p-2 border-r">{row.thursday}</td>
-                          <td className="p-2 border-r">{row.friday}</td>
-                          <td className="p-2">{row.saturday}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-
-              <div className="flex justify-center">
-                <Button variant="outline" size="sm">
-                  <Calendar className="w-4 h-4 mr-2" />
-                  Open Full Timetable Editor
-                </Button>
-              </div>
-            </div>
-          </CardContent>
-        )}
       </Card>
 
-      {!copyTimetable && (
-        <Card>
-          <CardContent className="text-center py-8">
-            <Clock className="w-12 h-12 text-gray-400 mx-auto mb-3" />
-            <h3 className="font-medium text-gray-900 mb-2">No Timetable Copy</h3>
-            <p className="text-gray-500">
-              You can create a new timetable from scratch later using the Timetable Management module.
-            </p>
-          </CardContent>
-        </Card>
-      )}
+      <Card>
+        <CardContent className="text-center py-8">
+          <Clock className="w-12 h-12 text-gray-400 mx-auto mb-3" />
+          <h3 className="font-medium text-gray-900 mb-2">No Timetable Copy</h3>
+          <p className="text-gray-500">
+            You can create a new timetable from scratch later using the Timetable Management module.
+          </p>
+        </CardContent>
+      </Card>
     </motion.div>
   );
 }
 
-function Step6Review({ summary, archivePrevious, setArchivePrevious, newYearData }: any) {
+function Step6Review({ summary, newYearData, promotion, alreadyRolled }: any) {
   return (
     <motion.div
       key="step6"
@@ -1048,14 +970,14 @@ function Step6Review({ summary, archivePrevious, setArchivePrevious, newYearData
     >
       <div className="text-center mb-6">
         <h2 className="text-xl font-semibold mb-2">Review & Create</h2>
-        <p className="text-gray-600">Review your migration settings and create the new academic year</p>
+        <p className="text-gray-600">This is what will happen when you create the new academic year</p>
       </div>
 
       <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-4">
         <Card>
           <CardContent className="p-4 text-center">
             <School className="w-8 h-8 text-skoolhaus-blue mx-auto mb-2" />
-            <p className="text-2xl font-bold text-skoolhaus-blue">{summary.classes}</p>
+            <p className="text-2xl font-bold text-skoolhaus-blue">{alreadyRolled ? "-" : summary.classes}</p>
             <p className="text-sm text-gray-600">Classes</p>
           </CardContent>
         </Card>
@@ -1065,7 +987,7 @@ function Step6Review({ summary, archivePrevious, setArchivePrevious, newYearData
             <div className="w-8 h-8 bg-skoolhaus-green rounded-full flex items-center justify-center mx-auto mb-2">
               <span className="text-white text-sm font-bold">S</span>
             </div>
-            <p className="text-2xl font-bold text-skoolhaus-green">{summary.sections}</p>
+            <p className="text-2xl font-bold text-skoolhaus-green">{alreadyRolled ? "-" : summary.sections}</p>
             <p className="text-sm text-gray-600">Sections</p>
           </CardContent>
         </Card>
@@ -1105,16 +1027,16 @@ function Step6Review({ summary, archivePrevious, setArchivePrevious, newYearData
         <Card>
           <CardContent className="p-4 text-center">
             <BookOpen className="w-8 h-8 text-skoolhaus-orange mx-auto mb-2" />
-            <p className="text-2xl font-bold text-skoolhaus-orange">{summary.subjects}</p>
+            <p className="text-2xl font-bold text-skoolhaus-orange">{alreadyRolled ? "-" : summary.subjects}</p>
             <p className="text-sm text-gray-600">Subjects</p>
           </CardContent>
         </Card>
 
         <Card>
           <CardContent className="p-4 text-center">
-            <Clock className="w-8 h-8 text-blue-600 mx-auto mb-2" />
-            <p className="text-2xl font-bold text-blue-600">{summary.timetable}</p>
-            <p className="text-sm text-gray-600">Timetable</p>
+            <HelpCircle className="w-8 h-8 text-gray-600 mx-auto mb-2" />
+            <p className="text-2xl font-bold text-gray-600">{summary.unplaced}</p>
+            <p className="text-sm text-gray-600">Unplaced</p>
           </CardContent>
         </Card>
       </div>
@@ -1131,19 +1053,15 @@ function Step6Review({ summary, archivePrevious, setArchivePrevious, newYearData
             </div>
             <div>
               <Label>Status</Label>
-              <Badge className={
-                newYearData.status === 'Active' ? 'bg-green-100 text-green-700' : 'bg-blue-100 text-blue-700'
-              }>
-                {newYearData.status}
-              </Badge>
+              <Badge className="bg-blue-100 text-blue-700">Planned</Badge>
             </div>
             <div>
               <Label>Start Date</Label>
-              <p className="font-medium">{new Date(newYearData.startDate).toLocaleDateString()}</p>
+              <p className="font-medium">{newYearData.startDate ? new Date(newYearData.startDate).toLocaleDateString() : "-"}</p>
             </div>
             <div>
               <Label>End Date</Label>
-              <p className="font-medium">{new Date(newYearData.endDate).toLocaleDateString()}</p>
+              <p className="font-medium">{newYearData.endDate ? new Date(newYearData.endDate).toLocaleDateString() : "-"}</p>
             </div>
           </div>
         </CardContent>
@@ -1151,14 +1069,13 @@ function Step6Review({ summary, archivePrevious, setArchivePrevious, newYearData
 
       <Card>
         <CardContent className="p-4">
-          <div className="flex items-center justify-between">
-            <div>
-              <Label>Archive Previous Active Year</Label>
-              <p className="text-sm text-gray-500">
-                Mark the previous active academic year as archived
-              </p>
-            </div>
-            <Switch checked={archivePrevious} onCheckedChange={setArchivePrevious} />
+          <div>
+            <Label>This Year</Label>
+            <p className="text-sm text-gray-500">
+              {promotion?.early
+                ? "Students stay in this year's classes until it ends, so fees, notices and attendance carry on. Run the promotion again in the last month to close this year's classes."
+                : "This year stays current until you set the new year as current; that archives it."}
+            </p>
           </div>
         </CardContent>
       </Card>

@@ -8,6 +8,7 @@
  *   E2E_API=http://localhost:8000 npx vite build --ssr e2e/emulated/entry.tsx --outDir e2e/emulated/out
  *   E2E_WHO=owner E2E_LOGIN=... E2E_PASSWORD=... E2E_TOTP=... node e2e/emulated/run.mjs
  *   E2E_WHO=parent E2E_TOKEN=<access token> node e2e/emulated/run.mjs   (skips the sign-in form)
+ *   E2E_WIZARD=1 ...   walks the year migration wizard and creates the next year instead
  */
 import { JSDOM } from "jsdom";
 import { createHmac } from "node:crypto";
@@ -250,6 +251,39 @@ checkScreen("Dashboard");
 if (process.env.E2E_PRINT_DASHBOARD) console.log(`[${WHO}] dashboard reads: ${text(doc.querySelector("main") || doc.body).slice(0, 1200)}`);
 const schoolName = text(doc.querySelector("header") || doc.body).slice(0, 80);
 console.log(`[${WHO}] signed in; header reads "${schoolName}"`);
+
+if (process.env.E2E_WIZARD) {
+  // The year migration wizard against the real API: each step shows the server's dry run,
+  // then Create rolls the year over and promotes. Expects a school whose last class has no
+  // next class yet (its students wait unplaced) and a year that runs past today (early run).
+  const byText = (t) => [...doc.querySelectorAll("button")].find((b) => text(b) === t && !b.disabled);
+  where = "year wizard";
+  press([...doc.querySelectorAll("aside nav button")].find((b) => text(b) === "Academic Year"));
+  await settle();
+  press(await until(() => byText("Start Migration"), 10000, "the Start Migration button"));
+  await until(() => doc.querySelector("#yearName")?.value, 15000, "the new year's name from the dry run");
+  const next = async (what) => { press(await until(() => byText("Next"), 15000, `Next (${what})`)); await settle(); };
+  await next("year");
+  if (!/Class 5/.test(text(doc.body))) note(where, "the base year's classes aren't listed");
+  await next("classes");
+  const reason = await until(() => doc.querySelector("input[placeholder^='e.g., Board results']"), 15000, "the early-run reason");
+  type(reason, "Emulated run: results are out early");
+  await settle();
+  const step3 = text(doc.body);
+  if (!/Promotion Map/.test(step3)) note(where, "no promotion map");
+  if (!/No class yet/.test(step3)) note(where, "the class with no next class isn't shown as unplaced");
+  if (/Alice Johnson|Carol Davis/.test(step3)) note(where, "still shows sample students");
+  await next("promotion");
+  await next("subjects");
+  await next("timetable");
+  press(await until(() => byText("Create Academic Year"), 15000, "the Create button"));
+  await until(() => /Academic Year Created!/.test(text(doc.body)), 20000, "the success message");
+  const said = text(doc.body).match(/\d{4}-\d{2}: [^.]*\./)?.[0] || "";
+  console.log(`[${WHO}] wizard: ${said}`);
+  if (!/promoted/.test(said)) note(where, "the success message has no real counts");
+  console.log(problems.length ? `[${WHO}] ${problems.length} problems:\n  - ${problems.join("\n  - ")}` : `[${WHO}] no problems found`);
+  process.exit(problems.length ? 1 : 0);
+}
 
 const labels = [...doc.querySelectorAll("aside nav button")].map(text).filter(Boolean);
 console.log(`[${WHO}] ${labels.length} screens: ${labels.join(", ")}`);

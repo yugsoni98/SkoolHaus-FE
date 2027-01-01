@@ -484,10 +484,11 @@ export default function AcademicYearManagement({ sub_modules }: AcademicYearMana
             setBaseYearForMigration(null);
           }}
           onYearCreated={(newYear) => {
-            setAcademicYears(prev => [...prev, newYear]);
+            // Read the years again, so the list shows the server's own record.
+            loadAcademicYears();
             setMigrationWizardOpen(false);
             setBaseYearForMigration(null);
-            toast.success("Academic year created successfully through migration!");
+            toast.success(`${newYear.name} is ready and its students are promoted`);
           }}
         />
       )}

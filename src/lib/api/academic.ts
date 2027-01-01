@@ -108,6 +108,39 @@ export async function activeYear(schoolId?: string | null): Promise<Year | null>
   return (await listYears(schoolId)).find((y) => y.status === "active") || null;
 }
 
+export interface RolloverResult {
+  year: { name: string; start_date: string; end_date: string };
+  counts: Partial<Record<"terms" | "classes" | "sections" | "subject_groups" | "plan_lines" | "teaching_assignments" | "calendar_entries", number>>;
+  promotion: Array<{
+    from: Named;
+    from_class_id?: string;
+    from_grade: string;
+    to: Named | null;
+    leaves: boolean;
+    unplaced?: boolean;
+  }>;
+  /** False for a dry run, and when the year was rolled over before (nothing new made). */
+  created: boolean;
+  new_year_id: string | null;
+}
+
+/** Next year's structure from this one: terms, classes, sections, subject plans, teachers
+ * and yearly holidays. dry_run walks the same steps without saving. Running it again for
+ * the same year returns the year made the first time. */
+export function rolloverYear(
+  yearId: string,
+  body: {
+    dry_run: boolean;
+    start_date?: string | null;
+    end_date?: string | null;
+    name?: string | null;
+    copy_teachers?: boolean;
+    skip_section_ids?: string[];
+  },
+): Promise<RolloverResult> {
+  return api.post<RolloverResult>(`/academic/years/${yearId}/rollover`, body);
+}
+
 // Classes and sections -------------------------------------------------------------------
 
 export async function listClasses(yearId: string): Promise<SchoolClass[]> {
