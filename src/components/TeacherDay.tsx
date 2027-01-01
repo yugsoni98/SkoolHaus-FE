@@ -15,6 +15,7 @@ import { toast } from "sonner@2.0.3";
 import { myHome, myTimetables, askStaffLeave, myStaffLeave, niceDate, weekday, type TeacherDay as Day, type StaffLeaveKind, type MyTimetables } from "../lib/api/portal";
 import type { Leave } from "../lib/api/attendance";
 import { isoDay } from "../lib/api/attendance";
+import { periodsFor } from "../lib/api/timetable";
 import { errorMessage, ApiError } from "../lib/api/client";
 
 const ROLE: Record<string, string> = { class_teacher: "Class teacher", subject_teacher: "Subject teacher", co_teacher: "Co-teacher" };
@@ -96,8 +97,8 @@ export default function TeacherDay({ onNavigate, canTakeRegister, canEnterMarks 
 
   const date = day?.date || isoDay(new Date());
   const grid = tt?.teaching;
-  const timeOf = (n: number) => grid?.periods.find((p) => p.n === n);
   const todayIdx = weekday(date);
+  const timeOf = (n: number) => (grid ? periodsFor(grid, todayIdx) : []).find((p) => p.n === n);
   const weekPeriods = grid ? grid.slots.length : 0;
   const periods = [...(day?.periods_today || [])].sort((a, b) => a.period - b.period);
   const teaching = periods.filter((p) => !p.covered_by_someone_else).length;
