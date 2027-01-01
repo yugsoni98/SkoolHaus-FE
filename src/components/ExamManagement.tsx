@@ -14,7 +14,7 @@ import { Label } from "./ui/label";
 import { toast } from "sonner@2.0.3";
 import {
   listPlans, getExamPlan, createExamPlan, planSheets, openSheet, saveMarks, submitSheet, approveSheet, reopenSheet,
-  compute, results, setRemark, publishResults, downloadReportCard, downloadBoardExport, studentHpc, saveHpc,
+  compute, results, setRemark, publishResults, unpublishResults, downloadReportCard, downloadBoardExport, studentHpc, saveHpc,
   downloadSheet, uploadSheet, listScales, type Scale, type BestOf,
   type ExamPlan, type Component, type Sheet, type SheetRow, type StudentResult, type HpcEntry, type HpcGoal, type HpcLevel,
 } from "../lib/api/exams";
@@ -104,6 +104,9 @@ export default function ExamManagement({ sub_modules = [] }: ExamManagementProps
   const [sheets, setSheets] = useState<SheetRow[]>([]);
   const [reopenOpen, setReopenOpen] = useState(false);
   const [reason, setReason] = useState("");
+  const [unpublishOpen, setUnpublishOpen] = useState(false);
+  const [unpublishWhy, setUnpublishWhy] = useState("");
+  const canPublish = canDo("exams.results.publish");
 
   // Results
   const [rows, setRows] = useState<StudentResult[]>([]);
@@ -227,7 +230,8 @@ export default function ExamManagement({ sub_modules = [] }: ExamManagementProps
       await fn();
       if (done) toast.success(done);
     } catch (e) {
-      if (e instanceof ApiError && e.code === "exams.self_approve") toast.error("Someone else has to approve marks you entered, such as the class teacher or principal.");
+      if (e instanceof ApiError && e.code === "exams.self_approve") toast.error("Someone who didn't enter or submit these marks approves them, such as the class teacher or principal.");
+      else if (e instanceof ApiError && e.code === "exams.published") toast.error("These results are published. Unpublish them first (Results tab), then change marks or work the results out again.");
       else toast.error(errorMessage(e));
     } finally {
       setBusy(false);
@@ -298,6 +302,17 @@ export default function ExamManagement({ sub_modules = [] }: ExamManagementProps
     if (!planId) return;
     const r = await publishResults(planId);
     toast.success(`${r.published} results published; parents can now see the report cards`);
+    setPlan(await getExamPlan(planId));
+    await loadResults();
+  });
+
+  const runUnpublish = () => run(async () => {
+    if (!planId || unpublishWhy.trim().length < 3) throw new Error("Give a reason to unpublish the results");
+    const r = await unpublishResults(planId, unpublishWhy.trim());
+    toast.success(`${r.unpublished} results taken back; families won't see them until you publish again`);
+    setUnpublishOpen(false);
+    setUnpublishWhy("");
+    setPlan(await getExamPlan(planId));
     await loadResults();
   });
 
@@ -414,7 +429,7 @@ export default function ExamManagement({ sub_modules = [] }: ExamManagementProps
           </TabsList>
 
           <TabsContent value="supplementary">
-            {tab === "supplementary" && planId && <SupplementaryPanel planId={planId} canEnter={canEnterSupp} nameOf={(id) => names[id]?.name || "Student"} />}
+            {tab === "supplementary" && planId && <SupplementaryPanel planId={planId} canEnter={canEnterSupp} nameOf={(id) => names[id]?.name || "Student"} paperOutOf={Number(plan?.components.find((c) => c.kind === "theory")?.max_marks) || 100} />}
           </TabsContent>
           {canManage && <TabsContent value="scales">{tab === "scales" && <ScalesPanel onChanged={loadScales} />}</TabsContent>}
 
@@ -525,14 +540,22 @@ export default function ExamManagement({ sub_modules = [] }: ExamManagementProps
                 <SelectContent>{sections.map((s) => <SelectItem key={s.id} value={s.id}>{planClass ? className(planClass) : ""} {s.name}</SelectItem>)}</SelectContent>
               </Select>
               <div className="flex flex-wrap gap-2">
-                <Button variant="outline" disabled={busy} onClick={runCompute} className="flex items-center gap-2 border-gray-200 hover:border-primary hover:text-primary"><Calculator className="w-4 h-4" />Work Out Results</Button>
+                <Button variant="outline" disabled={busy || !!plan?.published} onClick={runCompute} title={plan?.published ? "Unpublish the results first to work them out again" : undefined} className="flex items-center gap-2 border-gray-200 hover:border-primary hover:text-primary"><Calculator className="w-4 h-4" />Work Out Results</Button>
                 <Button variant="outline" disabled={busy || !planId} onClick={() => run(() => downloadBoardExport(planId, "cbse"))} className="flex items-center gap-2 border-gray-200 hover:border-primary hover:text-primary"><Download className="w-4 h-4" />Board CSV</Button>
                 <Button variant="outline" disabled={busy || !planId} onClick={() => run(() => downloadBoardExport(planId, "cbse", "xlsx"))} className="flex items-center gap-2 border-gray-200 hover:border-primary hover:text-primary"><Download className="w-4 h-4" />Board Excel</Button>
-                {canManage && (
+                {canManage && !plan?.published && (
                   <Button disabled={busy || !rows.length || rows.some((r) => r.result === "incomplete")} onClick={runPublish} className="flex items-center gap-2 bg-primary hover:bg-primary/90"><Send className="w-4 h-4" />Publish Results</Button>
+                )}
+                {canPublish && plan?.published && (
+                  <Button variant="outline" disabled={busy} onClick={() => setUnpublishOpen(true)} className="flex items-center gap-2 border-gray-200 hover:border-amber-500 hover:text-amber-700"><RotateCcw className="w-4 h-4" />Unpublish</Button>
                 )}
               </div>
             </div>
+            {plan?.published && (
+              <div className="bg-amber-50 border border-amber-200 text-amber-800 rounded-xl p-4 mb-6 text-sm">
+                These results are published and families can see them. To correct marks or work the results out again, unpublish them first; families stop seeing them until you publish again.
+              </div>
+            )}
             <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-x-auto">
               <Table>
                 <TableHeader>
@@ -553,7 +576,7 @@ export default function ExamManagement({ sub_modules = [] }: ExamManagementProps
                       </TableCell>
                       {r.subjects.map((s) => (
                         <TableCell key={s.subject} className="whitespace-nowrap">
-                          {s.percent !== null ? (
+                          {s.exempt ? <span className="text-xs font-medium text-gray-500">Exempt</span> : s.percent !== null ? (
                             <div>
                               <span className={`font-semibold ${s.passed === false ? "text-red-600" : "text-gray-900"}`}>{s.grade}</span>
                               <span className="text-xs text-gray-500 ml-1">{Number(s.percent).toFixed(0)}%</span>
@@ -849,6 +872,23 @@ export default function ExamManagement({ sub_modules = [] }: ExamManagementProps
             <div className="flex gap-3 pt-2">
               <Button variant="outline" className="flex-1 h-11 border-gray-200" onClick={() => setReopenOpen(false)}>Cancel</Button>
               <Button className="flex-1 h-11 bg-primary hover:bg-primary/90" disabled={busy} onClick={reopen}>Reopen</Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Unpublish results ------------------------------------------------------------------------- */}
+      <Dialog open={unpublishOpen} onOpenChange={setUnpublishOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Unpublish Results</DialogTitle>
+            <DialogDescription>Families stop seeing these results and report cards until you publish them again. The reason is kept in the audit log.</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 mt-4">
+            <Input value={unpublishWhy} onChange={(e) => setUnpublishWhy(e.target.value)} placeholder="e.g., Science marks of 6 A re-checked" className="h-11 border-gray-200 focus:border-primary" />
+            <div className="flex gap-3 pt-2">
+              <Button variant="outline" className="flex-1 h-11 border-gray-200" onClick={() => setUnpublishOpen(false)}>Cancel</Button>
+              <Button className="flex-1 h-11 bg-primary hover:bg-primary/90" disabled={busy || unpublishWhy.trim().length < 3} onClick={runUnpublish}>Unpublish</Button>
             </div>
           </div>
         </DialogContent>

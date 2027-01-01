@@ -15,7 +15,7 @@ import {
   listBells, createBells, listTimetables, createTimetable, getGrid, putSlot, deleteSlot, generate, publish,
   listAssignments, assignTeacher, endAssignment, suggest, substitute, listSubstitutions, DAY_NAMES, listRooms, type Room,
   type BellSchedule, type BellPeriod, type TimetableRow, type Grid, type Slot, type Assignment, type SuggestPeriod,
-  type Substitution,
+  type Substitution, type SlotChange,
 } from "../lib/api/timetable";
 import { activeYear, listClasses, listSubjects, getPlan, putPlan, lineIn, text, type SchoolClass, type Year, type Subject, type Plan } from "../lib/api/academic";
 import { listStaff, type StaffMember } from "../lib/api/people";
@@ -94,6 +94,8 @@ export default function TimetableManagement({ sub_modules = [] }: TimetableManag
   const [chosen, setChosen] = useState<Record<string, string>>({});
 
   const tt = timetables.find((t) => t.id === ttId) || null;
+  const pendingDraft = tt?.status === "published" ? timetables.find((t) => t.based_on_id === tt.id && t.status === "draft") || null : null;
+  const statusText = (t: TimetableRow) => (t.status === "published" ? "Published" : t.status === "archived" ? "Archived" : t.based_on_id ? "Draft changes" : "Draft");
   const className = (c: SchoolClass) => text(c.name) || `Class ${c.grade_level}`;
   const sectionsOf = (cid: string): { id: string; name: string }[] => ((classes.find((c) => c.id === cid) as any)?.sections || []).map((x: any) => ({ id: String(x.id), name: String(x.name) }));
   const allSections = classes.flatMap((c: any) => (c.sections || []).map((s: any) => ({ id: String(s.id), name: `${className(c)} ${s.name}`, classId: c.id })));
@@ -228,19 +230,31 @@ export default function TimetableManagement({ sub_modules = [] }: TimetableManag
     return [...staff].sort((a, b) => Number(ids.has(b.account_id)) - Number(ids.has(a.account_id)));
   };
 
+  /** A change to the published timetable lands in its draft copy: show that draft next. */
+  const landed = async (where: SlotChange) => {
+    if (tt && where.timetable_id !== tt.id) {
+      toast.info("The published timetable stays as it is; your change is in its draft. Publish the draft when it is ready.");
+      await loadBase();
+      setTtId(where.timetable_id);
+    } else {
+      await loadGrid();
+    }
+  };
+
   const saveCell = () => run(async () => {
     if (!tt || !cell || !cellForm.subject_id) return;
-    if (cell.slot) await deleteSlot(tt.id, { section_id: sectionId, day: cell.day, period: cell.period, subject_id: cell.slot.subject_id });
-    await putSlot(tt.id, { section_id: sectionId, day: cell.day, period: cell.period, subject_id: cellForm.subject_id, teacher_id: cellForm.teacher_id === "none" ? null : cellForm.teacher_id, room_id: cellForm.room_id === "none" ? null : cellForm.room_id });
+    let target = tt.id;
+    if (cell.slot) target = (await deleteSlot(tt.id, { section_id: sectionId, day: cell.day, period: cell.period, subject_id: cell.slot.subject_id })).timetable_id || target;
+    const where = await putSlot(target, { section_id: sectionId, day: cell.day, period: cell.period, subject_id: cellForm.subject_id, teacher_id: cellForm.teacher_id === "none" ? null : cellForm.teacher_id, room_id: cellForm.room_id === "none" ? null : cellForm.room_id });
     setCell(null);
-    await loadGrid();
+    await landed(where);
   }, "Period saved and locked");
 
   const clearCell = () => run(async () => {
     if (!tt || !cell?.slot) return;
-    await deleteSlot(tt.id, { section_id: sectionId, day: cell.day, period: cell.period, subject_id: cell.slot.subject_id });
+    const where = await deleteSlot(tt.id, { section_id: sectionId, day: cell.day, period: cell.period, subject_id: cell.slot.subject_id });
     setCell(null);
-    await loadGrid();
+    await landed(where);
   }, "Period cleared");
 
   const saveLoad = () => run(async () => {
@@ -329,7 +343,7 @@ export default function TimetableManagement({ sub_modules = [] }: TimetableManag
           {timetables.length > 0 && (
             <Select value={ttId} onValueChange={setTtId}>
               <SelectTrigger className="h-10 w-60 border-gray-200 focus:border-primary"><SelectValue /></SelectTrigger>
-              <SelectContent>{timetables.map((t) => <SelectItem key={t.id} value={t.id}>{t.name} ({t.status === "published" ? "Published" : "Draft"})</SelectItem>)}</SelectContent>
+              <SelectContent>{timetables.map((t) => <SelectItem key={t.id} value={t.id}>{t.name} ({statusText(t)})</SelectItem>)}</SelectContent>
             </Select>
           )}
           {canManage && bells.length > 0 && (
@@ -364,11 +378,27 @@ export default function TimetableManagement({ sub_modules = [] }: TimetableManag
           ) : (
             <>
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
-                {stat("Status", tt?.status === "published" ? "Published" : "Draft", Send, tt?.status === "published" ? "bg-emerald-50" : "bg-slate-50", tt?.status === "published" ? "text-emerald-600" : "text-slate-600")}
+                {stat("Status", tt ? statusText(tt) : "Draft", Send, tt?.status === "published" ? "bg-emerald-50" : "bg-slate-50", tt?.status === "published" ? "text-emerald-600" : "text-slate-600")}
                 {stat("Periods Filled", totalSlots ? `${filled} of ${totalSlots}` : "-", BookOpen, "bg-blue-50", "text-blue-600")}
                 {stat("Couldn't Fit", String(grid?.unplaced.length ?? 0), AlertTriangle, "bg-amber-50", "text-amber-600")}
                 {stat("Teachers", String(staff.length), Users, "bg-purple-50", "text-purple-600")}
               </div>
+
+              {tt?.status === "published" && canManage && (
+                <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl p-4 mb-6 text-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <span>This is the published timetable that teachers, students and parents see. Changes you make here go into a draft copy and reach them only when the draft is published.</span>
+                  {pendingDraft && <Button size="sm" variant="outline" onClick={() => setTtId(pendingDraft.id)} className="border-emerald-300 hover:border-primary hover:text-primary whitespace-nowrap">Open draft changes</Button>}
+                </div>
+              )}
+              {tt?.status === "draft" && (
+                <div className="bg-amber-50 border border-amber-200 text-amber-800 rounded-xl p-4 mb-6 text-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <span>{tt.based_on_id ? "Draft changes to the published timetable. Teachers, students and parents still see the published one until this draft is published." : "A draft. Nobody but the office sees it until it is published."}</span>
+                  {tt.based_on_id && timetables.some((t) => t.id === tt.based_on_id) && <Button size="sm" variant="outline" onClick={() => setTtId(tt.based_on_id || "")} className="border-amber-300 hover:border-primary hover:text-primary whitespace-nowrap">See published</Button>}
+                </div>
+              )}
+              {tt?.status === "archived" && (
+                <div className="bg-slate-50 border border-slate-200 text-slate-700 rounded-xl p-4 mb-6 text-sm">An earlier timetable, replaced by a newer published one. It can't change.</div>
+              )}
 
               <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6 mb-6 flex flex-col lg:flex-row gap-4 justify-between">
                 <div className="flex flex-col lg:flex-row gap-4">
@@ -409,7 +439,7 @@ export default function TimetableManagement({ sub_modules = [] }: TimetableManag
                         <Wand2 className="w-4 h-4" />{busy ? "Working..." : "Generate"}
                       </Button>
                     )}
-                    {canManage && tt.status === "draft" && (
+                    {canDo("timetable.publish") && tt.status === "draft" && (
                       <Button disabled={busy} onClick={runPublish} className="flex items-center gap-2 bg-primary hover:bg-primary/90">
                         <Send className="w-4 h-4" />Publish
                       </Button>

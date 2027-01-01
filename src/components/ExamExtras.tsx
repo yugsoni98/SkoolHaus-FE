@@ -10,10 +10,10 @@ import { Checkbox } from "./ui/checkbox";
 import { Label } from "./ui/label";
 import { toast } from "sonner@2.0.3";
 import {
-  supplementaryList, putSupplementary, listScales, createScale, updateScale, deleteScale,
+  supplementaryList, putSupplementary, approveSupplementary, listScales, createScale, updateScale, deleteScale,
   type SupplementaryRow, type Scale, type Band,
 } from "../lib/api/exams";
-import { errorMessage } from "../lib/api/client";
+import { errorMessage, ApiError } from "../lib/api/client";
 import { getSchoolId } from "../lib/api/client";
 import { DataLoader } from "./LoadingScreen";
 
@@ -23,11 +23,11 @@ const RESULT: Record<string, { text: string; tone: string }> = {
   fail: { text: "Not passed", tone: "bg-red-50 text-red-700 border-red-200" },
 };
 
-export function SupplementaryPanel({ planId, canEnter, nameOf }: { planId: string; canEnter: boolean; nameOf: (id: string) => string }) {
+export function SupplementaryPanel({ planId, canEnter, nameOf, paperOutOf = 100 }: { planId: string; canEnter: boolean; nameOf: (id: string) => string; paperOutOf?: number }) {
   const [rows, setRows] = useState<SupplementaryRow[] | null>(null);
   const [edit, setEdit] = useState<{ row: SupplementaryRow; subject: string } | null>(null);
   const [marks, setMarks] = useState("");
-  const [out, setOut] = useState("100");
+  const [out, setOut] = useState(String(paperOutOf));
   const [absent, setAbsent] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -40,7 +40,7 @@ export function SupplementaryPanel({ planId, canEnter, nameOf }: { planId: strin
     const e = row.entries[subject];
     setEdit({ row, subject });
     setMarks(e?.marks ? String(Number(e.marks)) : "");
-    setOut(e ? String(Number(e.max_marks)) : "100");
+    setOut(e ? String(Number(e.max_marks)) : String(paperOutOf));
     setAbsent(!!e?.absent);
   };
 
@@ -50,8 +50,8 @@ export function SupplementaryPanel({ planId, canEnter, nameOf }: { planId: strin
     if (!absent && (!Number.isFinite(m) || m < 0 || m > mx)) { toast.error(`Marks run from 0 to ${mx}`); return; }
     setBusy(true);
     try {
-      const r = await putSupplementary(planId, edit.row.student_id, { subject: edit.subject, max_marks: mx, ...(absent ? { absent: true, marks: null } : { marks: m }) });
-      toast.success(r.result === "supp_passed" ? "Passed after the supplementary exam" : r.result === "fail" ? "Recorded: not passed" : "Supplementary marks saved");
+      await putSupplementary(planId, edit.row.student_id, { subject: edit.subject, max_marks: mx, ...(absent ? { absent: true, marks: null } : { marks: m }) });
+      toast.success("Supplementary marks saved; they count once someone else approves them");
       setEdit(null);
       load();
     } catch (e) {
@@ -61,12 +61,31 @@ export function SupplementaryPanel({ planId, canEnter, nameOf }: { planId: strin
     }
   };
 
+  const approve = async () => {
+    if (!edit) return;
+    setBusy(true);
+    try {
+      const r = await approveSupplementary(planId, edit.row.student_id, edit.subject);
+      toast.success(r.result === "supp_passed" ? "Approved: passed after the supplementary exam" : r.result === "fail" ? "Approved: not passed" : "Supplementary marks approved");
+      setEdit(null);
+      load();
+    } catch (e) {
+      if (e instanceof ApiError && e.code === "exams.self_approve") toast.error("Someone who didn't enter these marks approves them, such as the class teacher or principal.");
+      else toast.error(errorMessage(e, "Failed to approve"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const entry = edit ? edit.row.entries[edit.subject] : undefined;
+  const approved = entry?.status === "approved";
+
   if (!rows) return <DataLoader />;
   return (
     <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
       <div className="p-6 border-b border-gray-100">
         <h3 className="font-semibold text-gray-900">Supplementary exams</h3>
-        <p className="text-sm text-gray-500 mt-1">Students who missed passing in a few subjects sit them again. Their first marks stay on record beside the new ones.</p>
+        <p className="text-sm text-gray-500 mt-1">Students who missed passing in a few subjects sit the theory paper again; their internal and practical marks stay. Their first marks stay on record beside the new ones, and new marks count once a second person approves them.</p>
       </div>
       <Table>
         <TableHeader>
@@ -88,7 +107,7 @@ export function SupplementaryPanel({ planId, canEnter, nameOf }: { planId: strin
                     return (
                       <Button key={sub} size="sm" variant="outline" disabled={!canEnter} onClick={() => open(r, sub)}
                         className={`border-gray-200 ${done?.passed ? "text-emerald-700" : e ? "text-red-600" : "hover:border-primary hover:text-primary"}`}>
-                        {sub}{e ? `: ${e.absent ? "AB" : `${Number(e.marks)}/${Number(e.max_marks)}`}` : ""}
+                        {sub}{e ? `: ${e.absent ? "AB" : `${Number(e.marks)}/${Number(e.max_marks)}`}${e.status === "approved" ? "" : " (to approve)"}` : ""}
                         {canEnter && <Pencil className="w-3 h-3 ml-1" />}
                       </Button>
                     );
@@ -106,23 +125,24 @@ export function SupplementaryPanel({ planId, canEnter, nameOf }: { planId: strin
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle>{edit ? `${edit.subject} supplementary for ${nameOf(edit.row.student_id)}` : ""}</DialogTitle>
-            <DialogDescription>The result is worked out again as soon as you save.</DialogDescription>
+            <DialogDescription>{approved ? "These marks are approved and count in the result." : entry ? "Waiting for approval by someone who didn't enter them; the result is worked out again once approved." : "Enter the theory paper's marks and what it is out of; the result is worked out again once someone else approves them."}</DialogDescription>
           </DialogHeader>
           <div className="space-y-4 mt-2">
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label className="text-sm font-medium text-gray-700">Marks</Label>
-                <Input value={absent ? "AB" : marks} disabled={absent} onChange={(e) => setMarks(e.target.value)} inputMode="decimal" className="h-11 border-gray-200 font-mono" />
+                <Input value={absent ? "AB" : marks} disabled={absent || approved} onChange={(e) => setMarks(e.target.value)} inputMode="decimal" className="h-11 border-gray-200 font-mono" />
               </div>
               <div className="space-y-2">
                 <Label className="text-sm font-medium text-gray-700">Out of</Label>
-                <Input value={out} onChange={(e) => setOut(e.target.value)} inputMode="numeric" className="h-11 border-gray-200 font-mono" />
+                <Input value={out} disabled={approved} onChange={(e) => setOut(e.target.value)} inputMode="numeric" className="h-11 border-gray-200 font-mono" />
               </div>
             </div>
-            <label className="flex items-center gap-2 text-sm text-gray-700"><Checkbox checked={absent} onCheckedChange={(v) => setAbsent(v === true)} />Absent</label>
+            <label className="flex items-center gap-2 text-sm text-gray-700"><Checkbox checked={absent} disabled={approved} onCheckedChange={(v) => setAbsent(v === true)} />Absent</label>
             <div className="flex gap-3 pt-2">
-              <Button variant="outline" className="flex-1 h-11 border-gray-200" onClick={() => setEdit(null)}>Cancel</Button>
-              <Button className="flex-1 h-11 bg-primary hover:bg-primary/90" disabled={busy || (!absent && marks.trim() === "")} onClick={save}>Save</Button>
+              <Button variant="outline" className="flex-1 h-11 border-gray-200" onClick={() => setEdit(null)}>{approved ? "Close" : "Cancel"}</Button>
+              {!approved && <Button variant={entry ? "outline" : "default"} className={`flex-1 h-11 ${entry ? "border-gray-200" : "bg-primary hover:bg-primary/90"}`} disabled={busy || (!absent && marks.trim() === "")} onClick={save}>Save</Button>}
+              {entry && !approved && <Button className="flex-1 h-11 bg-primary hover:bg-primary/90" disabled={busy} onClick={approve}>Approve</Button>}
             </div>
           </div>
         </DialogContent>

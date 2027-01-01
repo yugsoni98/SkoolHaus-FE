@@ -69,6 +69,8 @@ export interface SubjectResult {
   passed: boolean | null;
   parts: Record<string, string>;
   missing: string[];
+  /** Exempt in every component: left out of the average and the failure count. */
+  exempt?: boolean;
   supplementary?: { percent: string; passed: boolean; absent: boolean };
 }
 
@@ -156,6 +158,11 @@ export function publishResults(planId: string): Promise<{ published: number }> {
   return api.post(`/exams/plans/${planId}/publish`);
 }
 
+/** Takes published results back from families, so marks can be corrected. */
+export function unpublishResults(planId: string, reason: string): Promise<{ unpublished: number }> {
+  return api.post(`/exams/plans/${planId}/unpublish`, { reason });
+}
+
 function save(blob: Blob, name: string): void {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
@@ -212,15 +219,27 @@ export function uploadSheet(sheetId: string, file: Blob, checkOnly: boolean): Pr
 
 export interface SupplementaryRow extends StudentResult {
   failed: string[];
-  entries: Record<string, { marks: string | null; max_marks: string; absent: boolean }>;
+  entries: Record<string, SupplementaryEntry>;
+}
+
+/** A supplementary mark counts only once someone who didn't enter it approves it. */
+export interface SupplementaryEntry {
+  marks: string | null;
+  max_marks: string;
+  absent: boolean;
+  status: "entered" | "approved" | string;
 }
 
 export async function supplementaryList(planId: string): Promise<SupplementaryRow[]> {
   return items(await api.get(`/exams/plans/${planId}/supplementary`));
 }
 
-export function putSupplementary(planId: string, studentId: string, body: { subject: string; marks?: number | null; max_marks: number; absent?: boolean }): Promise<StudentResult> {
+export function putSupplementary(planId: string, studentId: string, body: { subject: string; marks?: number | null; max_marks: number; absent?: boolean }): Promise<StudentResult & { entry: SupplementaryEntry & { subject: string } }> {
   return api.put(`/exams/plans/${planId}/students/${studentId}/supplementary`, body);
+}
+
+export function approveSupplementary(planId: string, studentId: string, subject: string): Promise<StudentResult> {
+  return api.post(`/exams/plans/${planId}/students/${studentId}/supplementary/${encodeURIComponent(subject)}/approve`);
 }
 
 export async function studentHpc(studentId: string, yearId: string): Promise<HpcEntry[]> {
