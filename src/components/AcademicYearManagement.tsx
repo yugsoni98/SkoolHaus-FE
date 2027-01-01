@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { DataLoader } from "./LoadingScreen";
 import React from "react";
-import { motion, AnimatePresence } from "motion/react";
+import { motion } from "motion/react";
 import { 
   CalendarDays, 
   Plus, 
@@ -15,14 +15,12 @@ import {
   MoreVertical,
   Archive,
   Copy,
-  Eye,
-  ArrowRight
+  Eye
 } from "lucide-react";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import { Card, CardContent } from "./ui/card";
 import { Badge } from "./ui/badge";
-import { Switch } from "./ui/switch";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "./ui/dialog";
 import { Label } from "./ui/label";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "./ui/dropdown-menu";
@@ -95,22 +93,6 @@ export default function AcademicYearManagement({ sub_modules }: AcademicYearMana
 
   const yearStatusLabel = (s: string): AcademicYear['status'] =>
     s === 'active' ? 'Active' : s === 'closed' ? 'Archived' : 'Planned';
-  const statusNumToLabel = (s: number): AcademicYear['status'] => {
-    switch (s) {
-      case 1: return 'Active';
-      case 2: return 'Planned';
-      case 3: return 'Archived';
-      default: return 'Planned';
-    }
-  };
-  const statusLabelToNum = (s: AcademicYear['status']): number => {
-    switch (s) {
-      case 'Active': return 1;
-      case 'Planned': return 2;
-      case 'Archived': return 3;
-    }
-  };
-
   const loadAcademicYears = useCallback(async () => {
     try {
       setLoadingList(true);

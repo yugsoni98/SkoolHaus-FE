@@ -11,7 +11,6 @@ import {
   X,
   AlertCircle,
   ChevronDown,
-  ChevronRight,
   Users,
   BookOpenCheck
 } from "lucide-react";
@@ -22,7 +21,6 @@ import { Badge } from "./ui/badge";
 import { Switch } from "./ui/switch";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "./ui/dialog";
 import { Label } from "./ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
 import { Checkbox } from "./ui/checkbox";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "./ui/command";
@@ -136,11 +134,6 @@ export default function SectionManagement({ sub_modules }: SectionManagementProp
     void loadSections({ grouped: viewMode === 'grouped' });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [viewMode, currentPage, itemsPerPage, debouncedSearch, canView]);
-
-  const statusToLabel = (s: number | string | undefined): 'Active' | 'Inactive' => {
-    if (typeof s === 'number') return s === 1 ? 'Active' : 'Inactive';
-    return s === 'Active' ? 'Active' : 'Inactive';
-  };
 
   async function loadSections(opts?: { grouped?: boolean }) {
     try {
@@ -751,7 +744,7 @@ interface SectionDialogProps {
   onSave: (data: Partial<SectionData>) => void;
 }
 
-function SectionDialog({ open, onOpenChange, sectionData, classes, onSave }: SectionDialogProps) {
+function SectionDialog({ open, onOpenChange, sectionData, onSave }: SectionDialogProps) {
   const isEdit = Boolean(sectionData?.id);
   const [formData, setFormData] = useState({
     name: "",

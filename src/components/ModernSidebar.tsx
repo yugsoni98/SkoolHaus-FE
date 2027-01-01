@@ -5,7 +5,6 @@ import {
   Users, 
   UserCheck, 
   GraduationCap, 
-  School, 
   Calendar, 
   ClipboardList, 
   Clock, 
@@ -44,12 +43,6 @@ interface ModernSidebarProps {
   permissions?: string[]; // Array of permission strings
   instituteName?: string;
   instituteLogo?: string; // base64 or data URL
-}
-
-interface NavigationItem {
-  id: string;
-  label: string;
-  icon: React.ComponentType<{ className?: string }>;
 }
 
 export default function ModernSidebar({ 

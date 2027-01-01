@@ -257,7 +257,6 @@ export default function FamilyPortal({ initialTab = "overview", viewer = "parent
 
   const latest = res[res.length - 1];
   const firstName = current?.name.split(" ")[0] || "";
-  const who = viewer === "student" ? "your" : `${firstName}'s`;
 
   return (
     <div className="p-6 lg:p-8 max-w-7xl mx-auto">

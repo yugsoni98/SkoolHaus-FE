@@ -77,7 +77,6 @@ export default function PasswordReset({ currentUser, onPasswordReset }: Password
   };
 
   const getPasswordStrength = (password: string) => {
-    let strength = 0;
     const checks = [
       password.length >= 8,
       /[A-Z]/.test(password),
@@ -86,7 +85,7 @@ export default function PasswordReset({ currentUser, onPasswordReset }: Password
       /[!@#$%^&*(),.?":{}|<>]/.test(password)
     ];
     
-    strength = checks.filter(Boolean).length;
+    const strength = checks.filter(Boolean).length;
     
     if (strength <= 2) return { level: "Weak", color: "bg-red-500", percentage: 40 };
     if (strength <= 3) return { level: "Fair", color: "bg-yellow-500", percentage: 60 };

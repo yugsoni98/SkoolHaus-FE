@@ -1,13 +1,12 @@
 import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "motion/react";
-import { Filter, X, Calendar, Search, RotateCcw, Check } from "lucide-react";
+import { Filter, X, RotateCcw, Check } from "lucide-react";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import { Label } from "./ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
 import { Switch } from "./ui/switch";
 import { Badge } from "./ui/badge";
-import { Separator } from "./ui/separator";
 
 export interface FilterOption {
   key: string;

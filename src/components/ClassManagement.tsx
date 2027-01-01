@@ -88,12 +88,6 @@ export default function ClassManagement({ sub_modules }: ClassManagementProps) {
   }, [searchTerm]);
 
   // Helpers
-  const statusToLabel = (s: number | string | undefined): "Active" | "Inactive" => {
-    if (typeof s === "number") return s === 1 ? "Active" : "Inactive";
-    return s === "Active" ? "Active" : "Inactive";
-  };
-  const labelToStatus = (label: "Active" | "Inactive"): 1 | 2 => (label === "Active" ? 1 : 2);
-
   const totalPages = useMemo(() => {
     if (typeof totalPagesApi === "number" && totalPagesApi > 0) return totalPagesApi;
     return Math.max(1, Math.ceil(totalItems / itemsPerPage));

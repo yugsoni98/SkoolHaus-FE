@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { motion } from "motion/react";
-import { Eye, EyeOff, User, Lock, Info } from "lucide-react";
+import { Eye, EyeOff, User, Lock } from "lucide-react";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import { Label } from "./ui/label";
@@ -24,7 +24,7 @@ interface LoginFormProps {
   startWithSetup?: boolean;
 }
 
-export default function LoginForm({ onLogin, dummyUsers = [], startWithSetup = false }: LoginFormProps) {
+export default function LoginForm({ onLogin, startWithSetup = false }: LoginFormProps) {
   // The school last used on this device leads; SkoolHaus is the fallback
   const [school] = useState(() => rememberedBrand());
   const [showPassword, setShowPassword] = useState(false);

@@ -17,7 +17,6 @@ import { JSDOM } from "jsdom";
 import { createHmac } from "node:crypto";
 
 const nativeFetch = globalThis.fetch.bind(globalThis);
-const API = process.env.E2E_API || "http://localhost:8000";
 const WHO = process.env.E2E_WHO || "owner";
 const BROKEN = /Failed to load|Something went wrong|Couldn't load|Failed to fetch/i;
 const problems = [];

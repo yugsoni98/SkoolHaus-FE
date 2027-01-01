@@ -318,7 +318,7 @@ export default function ExamManagement({ sub_modules = [] }: ExamManagementProps
       const short = e instanceof ApiError ? (e.details.sections as SectionReadiness[] | undefined) : undefined;
       if (!short?.length) throw e;
       const what = short.map((x) => `${planClass ? className(planClass) : ""} ${x.name}: ${[x.not_worked_out ? `${x.not_worked_out} not worked out` : "", x.incomplete ? `${x.incomplete} incomplete` : ""].filter(Boolean).join(", ")}`.trim());
-      throw new Error(`Nothing was published. Not ready yet: ${what.join("; ")}. Finish those, or publish one section at a time.`);
+      throw new Error(`Nothing was published. Not ready yet: ${what.join("; ")}. Finish those, or publish one section at a time.`, { cause: e });
     } finally {
       setJobProgress(null);
       setPlan(await getExamPlan(planId));

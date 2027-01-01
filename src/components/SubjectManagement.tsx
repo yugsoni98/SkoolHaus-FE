@@ -231,64 +231,7 @@ export function SubjectCard({ subject, onExpand, onEdit, onDelete, onViewRoster 
 }
 
 // Minimal Subject Management page to render something visible and avoid null default export
-export default function SubjectManagement({ sub_modules }: { sub_modules?: any[] }) {
-  // Temporary dummy data to visualize cards
-  const dummySubjects: Subject[] = [
-    {
-      id: "subj-101",
-      subjectName: "Mathematics I",
-      subjectCode: "MATH101",
-      subjectType: "Mandatory Theory",
-      course: "B.Tech CSE - 1st Year",
-      sections: ["A", "B", "C"],
-      academicYear: "2024-2025",
-      status: "Active",
-      teachers: [
-        { id: "t1", name: "Dr. Rao" },
-      ],
-      enrolledCount: 180,
-      createdBy: "Admin",
-      updatedBy: "Admin",
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    },
-    {
-      id: "subj-202",
-      subjectName: "Physics Lab",
-      subjectCode: "PHYL102",
-      subjectType: "Mandatory Practical",
-      course: "B.Sc Physics - 1st Year",
-      sections: ["A"],
-      academicYear: "2024-2025",
-      status: "Active",
-      teachers: [
-        { id: "t2", name: "Prof. Mehta" },
-      ],
-      enrolledCount: 36,
-      createdBy: "Admin",
-      updatedBy: "Admin",
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    },
-    {
-      id: "subj-303",
-      subjectName: "Creative Writing",
-      subjectCode: "ENG203",
-      subjectType: "Optional Theory",
-      course: "BA English - 2nd Year",
-      sections: ["B", "D"],
-      academicYear: "2024-2025",
-      status: "Inactive",
-      teachers: [
-        { id: "t3", name: "Ms. Kapoor" },
-      ],
-      enrolledCount: 42,
-      createdBy: "Admin",
-      updatedBy: "Admin",
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    },
-  ];
+export default function SubjectManagement(_props: { sub_modules?: any[] }) {
 
   const [subjects, setSubjects] = useState<Subject[]>([]);
 

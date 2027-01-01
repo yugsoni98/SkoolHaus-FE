@@ -48,11 +48,18 @@
             "vaul": "^1.1.2"
       },
       "devDependencies": {
+            "@eslint/js": "^10.0.1",
             "@playwright/test": "^1.66.1",
+            "@testing-library/react": "^16.3.3",
             "@types/node": "^20.10.0",
             "@vitejs/plugin-react-swc": "^3.10.2",
+            "eslint": "^10.17.0",
+            "eslint-plugin-react-hooks": "^7.1.1",
+            "globals": "^17.15.1",
             "jsdom": "^31.3.0",
-            "vite": "6.3.5"
+            "typescript-eslint": "^8.79.0",
+            "vite": "6.3.5",
+            "vitest": "^3.2.7"
       },
       "scripts": {
             "dev": "vite",
@@ -61,6 +68,8 @@
             "test:emulated": "vite build --ssr e2e/emulated/entry.tsx --outDir e2e/emulated/out && node e2e/emulated/run.mjs",
             "test:existing-pupil": "vite build --ssr e2e/emulated/existing-pupil.tsx --outDir e2e/emulated/out-pupil && node e2e/emulated/check-existing-pupil.mjs",
             "check:offline": "node e2e/checks/offline-queue.mjs",
-            "check:jobs": "node e2e/checks/background-jobs.mjs"
+            "check:jobs": "node e2e/checks/background-jobs.mjs",
+            "test": "vitest run",
+            "lint": "eslint ."
       }
 }

@@ -11,10 +11,8 @@ import {
   Phone,
   Mail,
   Calendar as CalendarIcon,
-  Code,
   GraduationCap,
   ChevronDown,
-  ChevronUp,
   Save,
   X,
   AlertCircle
@@ -33,7 +31,6 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { toast } from "sonner";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 // Removed Calendar import; using a year-only list instead
-import { Checkbox } from "./ui/checkbox";
 import { Skeleton } from "./ui/skeleton";
 import { errorMessage } from "../lib/api/client";
 import { schoolName } from "../lib/api/session";
@@ -111,7 +108,6 @@ export default function InstituteCards({ sub_modules }: InstituteCardsProps) {
     const ids: number[] = sub_modules
       .map((m: any) => Number(m?.id))
       .filter((n: any) => Number.isFinite(n));
-    const hasAdd = names.some((n) => n.includes("add")) || ids.includes(1);
     const hasView = names.some((n) => n.includes("view") || n.includes("list") || n.includes("get")) || ids.includes(2);
     const hasEdit = names.some((n) => n.includes("edit") || n.includes("update")) || ids.includes(3);
     const hasDelete = names.some((n) => n.includes("delete") || n.includes("remove")) || ids.includes(4);
@@ -127,15 +123,6 @@ export default function InstituteCards({ sub_modules }: InstituteCardsProps) {
   const [institutes, setInstitutes] = useState<Institute[]>([]);
   const [loadingInstitutes, setLoadingInstitutes] = useState<boolean>(false);
 
-  // Log sub-modules for each institute
-  useEffect(() => {
-    if (institutes.length > 0) {
-      institutes.forEach(inst => {
-        if ((inst as any).modules) {
-        }
-      });
-    }
-  }, [institutes]);
   const loadInstitutes = async () => {
     try {
       setLoadingInstitutes(true);

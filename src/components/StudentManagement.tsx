@@ -19,7 +19,6 @@ import {
   MoreHorizontal,
   UserPlus,
   Download,
-  X,
   ChevronDown,
   ChevronRight,
   Phone,
@@ -41,7 +40,6 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "./ui/dropdown-menu";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
 import { Avatar, AvatarFallback, AvatarImage } from "./ui/avatar";
-import { Separator } from "./ui/separator";
 import { Label } from "./ui/label";
 import { Progress } from "./ui/progress";
 import { toast } from "sonner@2.0.3";
@@ -76,7 +74,7 @@ interface StudentManagementProps {
   onBack?: () => void;
 }
 
-export default function StudentManagement({ onBack }: StudentManagementProps) {
+export default function StudentManagement(_props: StudentManagementProps) {
   const [students, setStudents] = useState<StudentView[]>([]);
   const [classNames, setClassNames] = useState<string[]>([]);
   const [sectionNames, setSectionNames] = useState<string[]>([]);
@@ -1019,7 +1017,7 @@ export default function StudentManagement({ onBack }: StudentManagementProps) {
                   <div className="md:col-span-2">
                     <p className="text-sm font-medium text-gray-500">Subjects</p>
                     <div className="flex flex-wrap gap-2 mt-2">
-                      {selectedStudent.subjects.map((subject: string, index: number) => (
+                      {selectedStudent.subjects.map((subject: string) => (
                         <Badge key={subject} variant="outline" className="text-xs bg-gray-50 border-gray-200">
                           {subject}
                         </Badge>

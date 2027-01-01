@@ -10,7 +10,6 @@ import {
   LogOut, 
   Menu,
   Check,
-  X,
   ChevronDown,
   Calendar
 } from "lucide-react";
@@ -48,7 +47,7 @@ export default function ModernHeader({
   currentUser, 
   onLogout, 
   onToggleSidebar, 
-  sidebarCollapsed, 
+  sidebarCollapsed: _sidebarCollapsed,
   isMobile,
   canSetCurrentAcademicYear = true,
 }: ModernHeaderProps) {

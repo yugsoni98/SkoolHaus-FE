@@ -1,10 +1,5 @@
-import { getAccessToken } from "../lib/api/client";
 import { useState, useEffect } from "react";
 // ...existing code...
-const BASE_URL = import.meta.env.VITE_API_BASE_URL || process.env.REACT_APP_API_BASE_URL || "";
-function getAuthToken() {
-  return getAccessToken() || "";
-}
 import { motion, AnimatePresence } from "motion/react";
 import { 
   Building2, 
@@ -13,17 +8,13 @@ import {
   Filter, 
   Edit, 
   Trash2, 
-  Eye, 
   Users,
   Shield,
   ChevronDown,
   ChevronRight,
   Save,
   X,
-  Check,
   AlertCircle,
-  MapPin,
-  Phone,
   Mail,
   Calendar
 } from "lucide-react";
@@ -32,7 +23,7 @@ import { Input } from "./ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "./ui/card";
 import { Badge } from "./ui/badge";
 import { Switch } from "./ui/switch";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "./ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "./ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./ui/tabs";
 import { Label } from "./ui/label";
 import { Textarea } from "./ui/textarea";

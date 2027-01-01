@@ -11,7 +11,6 @@ import {
   ChevronRight,
   Save,
   X,
-  Check,
   AlertCircle,
   Loader2
 } from "lucide-react";
@@ -41,16 +40,7 @@ interface Role {
   createdAt: string;
 }
 
-interface Permission {
-  id: string;
-  name: string;
-  module: string;
-  children?: Permission[];
-}
-
 // API-driven permission shapes
-interface ApiSubModule { id: number; name: string; selected: boolean }
-interface ApiModule { module_id: number; module_name: string; sub_modules: ApiSubModule[] }
 interface PermissionModule { moduleId: number; moduleName: string; subModules: { id: number; name: string }[] }
 
 // Static permission modules removed; will be populated when backend permissions API is integrated.
