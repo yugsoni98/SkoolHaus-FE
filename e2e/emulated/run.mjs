@@ -361,6 +361,47 @@ if (labels.includes("Audit Log")) {
     opened++;
   }
 }
+// Compliance: a deletion request's plan opens with what goes and what stays, and a paper
+// consent form opens with its scan or where-kept field (when the school has them)
+if (labels.includes("Compliance")) {
+  const tab = async (name) => {
+    press([...doc.querySelectorAll("aside nav button")].find((b) => text(b) === "Compliance"));
+    await settle();
+    const t = [...doc.querySelectorAll("main [role=tab]")].find((x) => text(x) === name);
+    if (t) { press(t); await settle(); }
+    return !!t;
+  };
+  const button = (t) => [...doc.querySelectorAll("main button")].find((b) => text(b) === t && !b.disabled);
+  where = "Compliance > deletion plan";
+  if (await tab("Data Requests")) {
+    if (!/Legal holds/.test(text(doc.body))) note(where, "no legal holds card");
+    const view = button("View Plan") || button("Make Plan");
+    if (view) {
+      press(view);
+      const d = await until(() => doc.querySelector("[role=dialog]"), 8000, "the plan");
+      await until(() => /What goes/.test(text(d)), 8000, "the plan's contents");
+      if (!/What stays, and why/.test(text(d))) note(where, "the plan doesn't say what stays");
+      if (!/Approve and Erase/.test(text(d))) note(where, "no approve button");
+      d.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      await settle();
+      opened++;
+    }
+  }
+  where = "Compliance > paper consent";
+  if (await tab("Consents")) {
+    const rec = button("Record Paper Form");
+    if (rec) {
+      press(rec);
+      const d = await until(() => doc.querySelector("[role=dialog]"), 8000, "the paper form dialog");
+      if (!/where the paper is kept/.test(text(d))) note(where, "no where-kept field");
+      if (!d.querySelector("input[type=file]")) note(where, "no scan upload");
+      d.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      await settle();
+      opened++;
+    }
+    if (/Paper, no proof/.test(text(doc.body))) console.log(`[${WHO}] some paper consents have no proof`);
+  }
+}
 console.log(`[${WHO}] opened ${opened} screens and tabs`);
 console.log(problems.length ? `[${WHO}] ${problems.length} problems:\n  - ${problems.join("\n  - ")}` : `[${WHO}] no problems found`);
 console.error = origError;

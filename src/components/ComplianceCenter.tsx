@@ -2,12 +2,14 @@
  * requests. Same look as the other screens. */
 import { useState, useEffect, useCallback } from "react";
 import { motion } from "motion/react";
-import { ShieldCheck, Download, Upload, FileCheck2, Users, Clock, AlertTriangle, CheckCircle2 } from "lucide-react";
+import { ShieldCheck, Download, Upload, FileCheck2, Users, Clock, AlertTriangle, CheckCircle2, FileText, Lock } from "lucide-react";
 import { Button } from "./ui/button";
 import { Badge } from "./ui/badge";
 import { Card, CardContent } from "./ui/card";
 import { Textarea } from "./ui/textarea";
+import { Input } from "./ui/input";
 import { Label } from "./ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "./ui/table";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "./ui/tabs";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "./ui/dialog";
@@ -15,8 +17,10 @@ import { toast } from "sonner@2.0.3";
 import { activeYear, type Year } from "../lib/api/academic";
 import {
   consentOverview, downloadConsents, downloadApaar, importApaar, udiseFile, listDataRequests, makeDataCopy, answerDataRequest,
-  PURPOSE_NAMES, KIND_NAMES, type ConsentRow, type Purpose, type ApaarImport, type DataRequest,
+  uploadConsentProof, recordPaperConsent, consentProofLink, planErasure, approveErasure, listLegalHolds, placeLegalHold, liftLegalHold,
+  PURPOSE_NAMES, KIND_NAMES, type ConsentRow, type ConsentProof, type Purpose, type ApaarImport, type DataRequest, type LegalHold,
 } from "../lib/api/privacy";
+import { listStudents, type StudentRow } from "../lib/api/people";
 import { errorMessage } from "../lib/api/client";
 import { canDo } from "../lib/api/session";
 import { UdiseCard } from "./AttendanceExtras";
@@ -144,9 +148,46 @@ function ApaarTab({ year }: { year: Year }) {
   );
 }
 
+function ProofLine({ p }: { p: ConsentProof | null | undefined }) {
+  if (!p || p.method !== "paper") return null;
+  if (p.proof === "scan" && p.proof_document_id) {
+    const id = p.proof_document_id;
+    const open = () => consentProofLink(id).then((r) => window.open(apiOrigin() + r.url, "_blank")).catch((e) => toast.error(errorMessage(e)));
+    return <button type="button" onClick={open} className="mt-1 flex items-center gap-1 text-xs text-primary hover:underline"><FileText className="w-3 h-3" />Paper, scan</button>;
+  }
+  if (p.proof === "note") return <div className="mt-1 text-xs text-gray-500 max-w-[10rem] truncate" title={p.paper_kept_at || ""}>Paper, {p.paper_kept_at}</div>;
+  return <div className="mt-1 text-xs text-amber-700">Paper, no proof</div>;
+}
+
+const EMPTY_PAPER = { purpose: "apaar" as Purpose, given: true, keptAt: "", file: null as File | null };
+
 function ConsentsTab({ year }: { year: Year }) {
   const [data, setData] = useState<{ purposes: Purpose[]; items: ConsentRow[] } | null>(null);
-  useEffect(() => { consentOverview(year.id).then(setData).catch((e) => { setData({ purposes: [], items: [] }); toast.error(errorMessage(e, "Failed to load consents")); }); }, [year.id]);
+  const [paper, setPaper] = useState<{ row: ConsentRow; purpose: Purpose; given: boolean; keptAt: string; file: File | null } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const canRecord = canDo("people.guardian.manage", true);
+  const load = useCallback(() => { consentOverview(year.id).then(setData).catch((e) => { setData({ purposes: [], items: [] }); toast.error(errorMessage(e, "Failed to load consents")); }); }, [year.id]);
+  useEffect(load, [load]);
+  const savePaper = async () => {
+    if (!paper) return;
+    setBusy(true);
+    try {
+      const doc = paper.file ? await uploadConsentProof(paper.row.student_id, paper.file, paper.file.name) : null;
+      await recordPaperConsent(paper.row.student_id, {
+        purpose: paper.purpose,
+        given: paper.given,
+        proof_document_id: doc ? doc.id : null,
+        paper_kept_at: paper.keptAt.trim() || null,
+      });
+      toast.success("Paper form recorded");
+      setPaper(null);
+      load();
+    } catch (e) {
+      toast.error(errorMessage(e, "Couldn't record the form"));
+    } finally {
+      setBusy(false);
+    }
+  };
   if (!data) return <DataLoader />;
   const count = (p: Purpose, v: boolean | null) => data.items.filter((x) => x.consents[p] === v).length;
   const apaarOk = count("apaar", true);
@@ -169,7 +210,7 @@ function ConsentsTab({ year }: { year: Year }) {
         <div className="p-6 border-b border-gray-100 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <h3 className="font-semibold text-gray-900">Parents' answers</h3>
-            <p className="text-sm text-gray-500 mt-1">The latest answer for each purpose. Parents can give or withdraw consent in the app; the office records paper forms on the student's page.</p>
+            <p className="text-sm text-gray-500 mt-1">The latest answer for each purpose. Parents can give or withdraw consent in the app; the office records paper forms here, with a scan of the form or where it is kept.</p>
           </div>
           <div className="flex gap-2">
             <Button variant="outline" size="sm" onClick={() => downloadConsents(year.id, "xlsx").catch((e) => toast.error(errorMessage(e)))} className="flex items-center gap-2 border-gray-200 hover:border-primary hover:text-primary"><Download className="w-4 h-4" />Excel</Button>
@@ -181,6 +222,7 @@ function ConsentsTab({ year }: { year: Year }) {
             <TableRow className="border-b border-gray-100 bg-gray-50/50">
               <TableHead className="font-semibold text-gray-900 py-4">Student</TableHead>
               {data.purposes.map((p) => <TableHead key={p} className="font-semibold text-gray-900">{PURPOSE_NAMES[p] || p}</TableHead>)}
+              {canRecord && <TableHead />}
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -189,14 +231,55 @@ function ConsentsTab({ year }: { year: Year }) {
                 <TableCell className="py-3"><div className="font-medium text-gray-900">{r.name}</div><div className="text-xs font-mono text-gray-500">{r.admission_number}</div></TableCell>
                 {data.purposes.map((p) => {
                   const v = r.consents[p];
-                  return <TableCell key={p}><Badge className={`border font-medium ${v === true ? TONE.given : v === false ? TONE.refused : TONE.none}`}>{v === true ? "Given" : v === false ? "Refused" : "Not asked"}</Badge></TableCell>;
+                  return <TableCell key={p}><Badge className={`border font-medium ${v === true ? TONE.given : v === false ? TONE.refused : TONE.none}`}>{v === true ? "Given" : v === false ? "Refused" : "Not asked"}</Badge><ProofLine p={r.proof?.[p]} /></TableCell>;
                 })}
+                {canRecord && (
+                  <TableCell className="text-right">
+                    <Button size="sm" variant="outline" onClick={() => setPaper({ row: r, ...EMPTY_PAPER, purpose: data.purposes[0] || "apaar" })} className="border-gray-200 hover:border-primary hover:text-primary">Record Paper Form</Button>
+                  </TableCell>
+                )}
               </TableRow>
             ))}
-            {!data.items.length && <TableRow><TableCell colSpan={data.purposes.length + 1} className="text-center text-gray-500 py-12">No students this year</TableCell></TableRow>}
+            {!data.items.length && <TableRow><TableCell colSpan={data.purposes.length + (canRecord ? 2 : 1)} className="text-center text-gray-500 py-12">No students this year</TableCell></TableRow>}
           </TableBody>
         </Table>
       </div>
+
+      <Dialog open={!!paper} onOpenChange={(o) => !o && setPaper(null)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Record a paper consent form</DialogTitle>
+            <DialogDescription>{paper ? `For ${paper.row.name}. Add a scan or photo of the signed form, or say where the paper is kept.` : ""}</DialogDescription>
+          </DialogHeader>
+          {paper && (
+            <div className="space-y-4 mt-2">
+              <div className="space-y-2">
+                <Label className="text-sm font-medium text-gray-700">Purpose</Label>
+                <Select value={paper.purpose} onValueChange={(v) => setPaper({ ...paper, purpose: v as Purpose })}>
+                  <SelectTrigger className="h-11 border-gray-200 focus:border-primary"><SelectValue /></SelectTrigger>
+                  <SelectContent>{data.purposes.map((p) => <SelectItem key={p} value={p}>{PURPOSE_NAMES[p] || p}</SelectItem>)}</SelectContent>
+                </Select>
+              </div>
+              <div className="flex gap-2">
+                <Button variant={paper.given ? "default" : "outline"} onClick={() => setPaper({ ...paper, given: true })} className={paper.given ? "bg-primary hover:bg-primary/90" : "border-gray-200"}>Given</Button>
+                <Button variant={!paper.given ? "default" : "outline"} onClick={() => setPaper({ ...paper, given: false })} className={!paper.given ? "bg-primary hover:bg-primary/90" : "border-gray-200"}>Refused</Button>
+              </div>
+              <div className="space-y-2">
+                <Label className="text-sm font-medium text-gray-700">Scan or photo of the form</Label>
+                <input type="file" accept=".pdf,image/jpeg,image/png,image/webp" onChange={(e) => setPaper({ ...paper, file: e.target.files?.[0] || null })} className="block w-full text-sm text-gray-600" />
+              </div>
+              <div className="space-y-2">
+                <Label className="text-sm font-medium text-gray-700">Or where the paper is kept</Label>
+                <Input value={paper.keptAt} maxLength={200} placeholder="Office file C-12, 2026-27" onChange={(e) => setPaper({ ...paper, keptAt: e.target.value })} className="h-11 border-gray-200 focus:border-primary" />
+              </div>
+              <div className="flex gap-3">
+                <Button variant="outline" className="flex-1 h-11 border-gray-200" onClick={() => setPaper(null)}>Cancel</Button>
+                <Button className="flex-1 h-11 bg-primary hover:bg-primary/90" disabled={busy || (!paper.file && paper.keptAt.trim().length < 3)} onClick={savePaper}>Save</Button>
+              </div>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
     </>
   );
 }
@@ -204,9 +287,40 @@ function ConsentsTab({ year }: { year: Year }) {
 function RequestsTab() {
   const [items, setItems] = useState<DataRequest[] | null>(null);
   const [answer, setAnswer] = useState<{ r: DataRequest; status: "done" | "refused"; text: string } | null>(null);
+  const [planFor, setPlanFor] = useState<DataRequest | null>(null);
+  const [reply, setReply] = useState("");
   const [busy, setBusy] = useState(false);
   const load = useCallback(() => { listDataRequests().then(setItems).catch((e) => { setItems([]); toast.error(errorMessage(e, "Failed to load requests")); }); }, []);
   useEffect(load, [load]);
+
+  const makePlan = async (r: DataRequest) => {
+    setBusy(true);
+    try {
+      const fresh = await planErasure(r.id);
+      setPlanFor(fresh);
+      setReply((t) => t || "Your child's personal data has been deleted. Records the law makes the school keep remain, as listed in the school's retention rules.");
+      load();
+    } catch (e) {
+      toast.error(errorMessage(e, "Couldn't make the plan"));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const approve = async () => {
+    if (!planFor?.plan) return;
+    setBusy(true);
+    try {
+      await approveErasure(planFor.id, planFor.plan.fingerprint, reply.trim());
+      toast.success("Erased. The family sees your answer in the app.");
+      setPlanFor(null);
+      setReply("");
+      load();
+    } catch (e) {
+      toast.error(errorMessage(e, "Couldn't erase"));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const copy = async (r: DataRequest) => {
     setBusy(true);
@@ -245,7 +359,7 @@ function RequestsTab() {
       <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
         <div className="p-6 border-b border-gray-100">
           <h3 className="font-semibold text-gray-900">Families' data requests</h3>
-          <p className="text-sm text-gray-500 mt-1">Parents and pupils ask from the app. Do corrections and deletions on the student's page, then write here what was done. Records the school must keep, such as fees, results and transfer certificates, stay.</p>
+          <p className="text-sm text-gray-500 mt-1">Parents and pupils ask from the app. Do corrections on the student's page, then write here what was done. For a deletion, make the plan; a second person approves it and the system erases. Records the school must keep, such as fees, results and transfer certificates, stay.</p>
         </div>
         <Table>
           <TableHeader>
@@ -269,7 +383,13 @@ function RequestsTab() {
                 <TableCell className={r.overdue ? "text-red-600 font-medium" : "text-gray-700"}>{nice(r.due_on)}</TableCell>
                 <TableCell><Badge className={`border font-medium ${r.status === "done" ? TONE.given : r.status === "refused" ? TONE.refused : r.overdue ? TONE.refused : "bg-amber-50 text-amber-700 border-amber-200"}`}>{r.status === "open" ? (r.overdue ? "Overdue" : "Open") : r.status === "done" ? "Done" : "Refused"}</Badge></TableCell>
                 <TableCell className="text-right">
-                  {r.status === "open" && (
+                  {r.status === "open" && r.kind === "erasure" && (
+                    <div className="flex justify-end gap-2">
+                      <Button size="sm" variant="outline" disabled={busy} onClick={() => setAnswer({ r, status: "refused", text: "" })} className="border-gray-200 hover:border-primary hover:text-primary">Refuse</Button>
+                      <Button size="sm" disabled={busy} onClick={() => (r.plan ? setPlanFor(r) : makePlan(r))} className="bg-primary hover:bg-primary/90">{r.plan ? "View Plan" : "Make Plan"}</Button>
+                    </div>
+                  )}
+                  {r.status === "open" && r.kind !== "erasure" && (
                     <div className="flex justify-end gap-2">
                       {r.kind === "copy" && !r.has_copy && <Button size="sm" variant="outline" disabled={busy} onClick={() => copy(r)} className="border-gray-200 hover:border-primary hover:text-primary">Prepare Copy</Button>}
                       <Button size="sm" disabled={busy || (r.kind === "copy" && !r.has_copy)} onClick={() => setAnswer({ r, status: "done", text: r.kind === "copy" ? "The copy of your child's data is ready to download." : "" })} className="bg-primary hover:bg-primary/90">Answer</Button>
@@ -291,10 +411,12 @@ function RequestsTab() {
           </DialogHeader>
           {answer && (
             <div className="space-y-4 mt-2">
-              <div className="flex gap-2">
-                <Button variant={answer.status === "done" ? "default" : "outline"} onClick={() => setAnswer({ ...answer, status: "done" })} className={answer.status === "done" ? "bg-primary hover:bg-primary/90" : "border-gray-200"}>Done</Button>
-                <Button variant={answer.status === "refused" ? "default" : "outline"} onClick={() => setAnswer({ ...answer, status: "refused" })} className={answer.status === "refused" ? "bg-primary hover:bg-primary/90" : "border-gray-200"}>Can't Do It</Button>
-              </div>
+              {answer.r.kind !== "erasure" && (
+                <div className="flex gap-2">
+                  <Button variant={answer.status === "done" ? "default" : "outline"} onClick={() => setAnswer({ ...answer, status: "done" })} className={answer.status === "done" ? "bg-primary hover:bg-primary/90" : "border-gray-200"}>Done</Button>
+                  <Button variant={answer.status === "refused" ? "default" : "outline"} onClick={() => setAnswer({ ...answer, status: "refused" })} className={answer.status === "refused" ? "bg-primary hover:bg-primary/90" : "border-gray-200"}>Can't Do It</Button>
+                </div>
+              )}
               <div className="space-y-2">
                 <Label className="text-sm font-medium text-gray-700">{answer.status === "done" ? "What was done" : "Why not"}</Label>
                 <Textarea value={answer.text} maxLength={1000} onChange={(e) => setAnswer({ ...answer, text: e.target.value })} className="border-gray-200 focus:border-primary" />
@@ -307,6 +429,148 @@ function RequestsTab() {
           )}
         </DialogContent>
       </Dialog>
+
+      <Dialog open={!!planFor} onOpenChange={(o) => !o && setPlanFor(null)}>
+        <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Deletion plan</DialogTitle>
+            <DialogDescription>{planFor?.plan ? `${planFor.plan.student.name} (${planFor.plan.student.admission_number}). Made ${new Date(planFor.plan.made_at).toLocaleString("en-IN")}. A second person approves it; the one who made it can't.` : ""}</DialogDescription>
+          </DialogHeader>
+          {planFor?.plan && (
+            <div className="space-y-5 mt-2">
+              {planFor.plan.blockers.length > 0 && (
+                <div className="bg-red-50 border border-red-200 rounded-xl p-4 text-sm text-red-800">
+                  <div className="font-medium mb-1 flex items-center gap-2"><AlertTriangle className="w-4 h-4" />Nothing can be erased yet:</div>
+                  <ul className="list-disc pl-5 space-y-0.5">{planFor.plan.blockers.map((b) => <li key={b.code}>{b.message}</li>)}</ul>
+                </div>
+              )}
+              <div>
+                <h4 className="font-semibold text-gray-900 mb-2">What goes</h4>
+                <div className="space-y-2">
+                  {planFor.plan.erase.map((l) => (
+                    <div key={l.rule} className="flex items-start justify-between gap-4 border border-gray-100 rounded-lg p-3">
+                      <div><div className="text-sm text-gray-900">{l.what}</div><div className="text-xs text-gray-500 mt-0.5">{l.why}</div></div>
+                      <Badge className={`border font-medium shrink-0 ${l.count ? TONE.refused : TONE.none}`}>{l.count}</Badge>
+                    </div>
+                  ))}
+                </div>
+              </div>
+              <div>
+                <h4 className="font-semibold text-gray-900 mb-2">What stays, and why</h4>
+                <div className="space-y-2">
+                  {planFor.plan.keep.map((l) => (
+                    <div key={l.rule} className="flex items-start justify-between gap-4 border border-gray-100 rounded-lg p-3">
+                      <div><div className="text-sm text-gray-900">{l.what}{l.minimal ? " (reduced)" : ""}</div><div className="text-xs text-gray-500 mt-0.5">{l.why}</div></div>
+                      <Badge className={`border font-medium shrink-0 ${TONE.given}`}>{l.count}</Badge>
+                    </div>
+                  ))}
+                </div>
+              </div>
+              {planFor.plan.guardians.length > 0 && (
+                <div>
+                  <h4 className="font-semibold text-gray-900 mb-2">Guardians</h4>
+                  <ul className="space-y-1 text-sm">
+                    {planFor.plan.guardians.map((g) => <li key={g.id} className="text-gray-700"><span className="font-medium text-gray-900">{g.name}</span> ({g.relation}): {g.why}</li>)}
+                  </ul>
+                  {planFor.plan.accounts > 0 && <p className="text-xs text-gray-500 mt-2">{planFor.plan.accounts} sign-in account{planFor.plan.accounts === 1 ? "" : "s"} will be closed.</p>}
+                </div>
+              )}
+              <div className="space-y-2">
+                <Label className="text-sm font-medium text-gray-700">What the family is told</Label>
+                <Textarea value={reply} maxLength={1000} onChange={(e) => setReply(e.target.value)} className="border-gray-200 focus:border-primary" />
+              </div>
+              <div className="flex gap-3">
+                <Button variant="outline" className="flex-1 h-11 border-gray-200" disabled={busy} onClick={() => makePlan(planFor)}>Make Plan Again</Button>
+                <Button className="flex-1 h-11 bg-red-600 hover:bg-red-700 text-white" disabled={busy || planFor.plan.blockers.length > 0 || reply.trim().length < 3} onClick={approve}>Approve and Erase</Button>
+              </div>
+              <p className="text-xs text-gray-500">Erasing can't be undone. Each step is in the audit log.</p>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      <LegalHolds />
     </>
+  );
+}
+
+function LegalHolds() {
+  const [items, setItems] = useState<LegalHold[] | null>(null);
+  const [q, setQ] = useState("");
+  const [found, setFound] = useState<StudentRow[]>([]);
+  const [pick, setPick] = useState<StudentRow | null>(null);
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const load = useCallback(() => { listLegalHolds().then(setItems).catch((e) => { setItems([]); toast.error(errorMessage(e, "Failed to load legal holds")); }); }, []);
+  useEffect(load, [load]);
+  const search = async () => {
+    if (q.trim().length < 2) return;
+    try {
+      setFound((await listStudents({ q: q.trim() })).slice(0, 8));
+    } catch (e) {
+      toast.error(errorMessage(e));
+    }
+  };
+  const place = async () => {
+    if (!pick) return;
+    setBusy(true);
+    try {
+      await placeLegalHold(pick.id, reason.trim());
+      toast.success(`Legal hold placed on ${pick.name}`);
+      setPick(null); setReason(""); setFound([]); setQ("");
+      load();
+    } catch (e) {
+      toast.error(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const lift = async (h: LegalHold) => {
+    setBusy(true);
+    try {
+      await liftLegalHold(h.student_id);
+      toast.success(`Legal hold lifted for ${h.name}`);
+      load();
+    } catch (e) {
+      toast.error(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6 mt-6">
+      <div className="flex items-center gap-3 mb-2"><Lock className="w-5 h-5 text-primary" /><h3 className="font-semibold text-gray-900">Legal holds</h3></div>
+      <p className="text-sm text-gray-500">A court case or an inquiry may need a pupil's records kept. While a hold stands, nothing of theirs is erased.</p>
+      {items === null ? <DataLoader /> : (
+        <div className="mt-4 space-y-2">
+          {items.map((h) => (
+            <div key={h.student_id} className="flex items-center justify-between gap-4 border border-gray-100 rounded-lg p-3">
+              <div><div className="text-sm font-medium text-gray-900">{h.name} <span className="text-xs font-mono text-gray-500">{h.admission_number}</span></div><div className="text-xs text-gray-500 mt-0.5">{h.reason}{h.placed_at ? ` · since ${nice(h.placed_at)}` : ""}</div></div>
+              <Button size="sm" variant="outline" disabled={busy} onClick={() => lift(h)} className="border-gray-200 hover:border-primary hover:text-primary">Lift</Button>
+            </div>
+          ))}
+          {!items.length && <div className="text-sm text-gray-500">No holds.</div>}
+        </div>
+      )}
+      <div className="mt-4 grid grid-cols-1 lg:grid-cols-3 gap-3 items-end">
+        <div className="space-y-2">
+          <Label className="text-sm font-medium text-gray-700">Student</Label>
+          <div className="flex gap-2">
+            <Input value={pick ? pick.name : q} onChange={(e) => { setPick(null); setQ(e.target.value); }} onKeyDown={(e) => e.key === "Enter" && search()} placeholder="Name or admission number" className="h-11 border-gray-200 focus:border-primary" />
+            <Button variant="outline" onClick={search} className="h-11 border-gray-200 hover:border-primary hover:text-primary">Find</Button>
+          </div>
+          {!pick && found.length > 0 && (
+            <div className="border border-gray-100 rounded-lg divide-y divide-gray-50">
+              {found.map((st) => <button key={st.id} type="button" onClick={() => { setPick(st); setFound([]); }} className="w-full text-left px-3 py-2 text-sm hover:bg-gray-50">{st.name} <span className="text-xs font-mono text-gray-500">{st.admission_number}</span></button>)}
+            </div>
+          )}
+        </div>
+        <div className="space-y-2">
+          <Label className="text-sm font-medium text-gray-700">Reason</Label>
+          <Input value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} placeholder="District court case 45/2026" className="h-11 border-gray-200 focus:border-primary" />
+        </div>
+        <Button disabled={busy || !pick || reason.trim().length < 5} onClick={place} className="h-11 bg-primary hover:bg-primary/90">Place Hold</Button>
+      </div>
+    </div>
   );
 }
