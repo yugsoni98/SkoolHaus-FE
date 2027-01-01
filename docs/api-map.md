@@ -93,4 +93,4 @@ reads the codes itself.
 | Header, sidebar, page title, loaders (school name and logo) | GET /me/schools, GET /me/schools/{id}/logo (B13) |
 | Institute dialog, School Logo | PUT /platform/schools/{id}/logo (raw PNG or JPEG body), DELETE /platform/schools/{id}/logo |
 | Sign-in page | No call: the school last used on this device, kept in localStorage skoolhaus.brand |
-| Every call | X-SkoolHaus-Client: web (the backend still reads X-ClassHive-Client) |
+| Every call | X-SkoolHaus-Client: web |

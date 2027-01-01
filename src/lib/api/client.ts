@@ -73,12 +73,6 @@ export function getAccessToken(): string | null {
 
 export function getSchoolId(): string | null {
   try {
-    // Carry over the school picked before the app was renamed
-    const old = localStorage.getItem("classhive.schoolId");
-    if (old) {
-      if (!localStorage.getItem(SCHOOL_KEY)) localStorage.setItem(SCHOOL_KEY, old);
-      localStorage.removeItem("classhive.schoolId");
-    }
     return localStorage.getItem(SCHOOL_KEY);
   } catch {
     return null;
