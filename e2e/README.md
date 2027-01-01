@@ -33,3 +33,8 @@ E2E_WHO=parent E2E_TOKEN=<access token> node e2e/emulated/run.mjs   # skips the 
 ```
 
 Set `E2E_SHOW_4XX=1` to also list refused calls (403 and 404), most of which the screens handle quietly.
+
+A role that needs an authenticator app and has none goes through the setup screen. If the
+setup first asks for a code sent to the phone or email (a password-only sign-in more than 30
+minutes after the invite was accepted), set `E2E_OTP_LOG` to the file the backend's console
+goes to: the local fake sender prints the code there and the run reads it.

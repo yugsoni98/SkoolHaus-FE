@@ -8,6 +8,9 @@
  *   E2E_API=http://localhost:8000 npx vite build --ssr e2e/emulated/entry.tsx --outDir e2e/emulated/out
  *   E2E_WHO=owner E2E_LOGIN=... E2E_PASSWORD=... E2E_TOTP=... node e2e/emulated/run.mjs
  *   E2E_WHO=parent E2E_TOKEN=<access token> node e2e/emulated/run.mjs   (skips the sign-in form)
+ *
+ * When a role needs an authenticator and the setup first asks for a code sent to the phone,
+ * set E2E_OTP_LOG to the backend's console log: the local fake sender prints codes there.
  */
 import { JSDOM } from "jsdom";
 import { createHmac } from "node:crypto";
@@ -206,12 +209,12 @@ if (!process.env.E2E_TOKEN) {
   type(doc.querySelector("#password"), process.env.E2E_PASSWORD);
   press([...doc.querySelectorAll("button[type=submit]")][0]);
   const orgButton = () => [...doc.querySelectorAll("button")].find((b) => b.closest("form") && /Choose where/.test(text(b.closest("form"))) && b.type === "button");
-  let step = await until(() => doc.querySelector("#code") || doc.querySelector("header") || doc.querySelector("[data-testid=totp-secret]") || orgButton(), 20000, "the code step or the app");
+  let step = await until(() => doc.querySelector("#code") || doc.querySelector("header") || doc.querySelector("[data-testid=totp-secret]") || doc.querySelector("[data-testid=setup-verify]") || orgButton(), 20000, "the code step or the app");
   if (step.tagName === "BUTTON") {
     // More than one organisation: take the one named in E2E_ORG, else the last
     const all = [...step.closest("form").querySelectorAll("button[type=button]")];
     press(all.find((b) => process.env.E2E_ORG && text(b).includes(process.env.E2E_ORG)) || all[all.length - 1]);
-    step = await until(() => doc.querySelector("#code") || doc.querySelector("header") || doc.querySelector("[data-testid=totp-secret]"), 20000, "the code step or the app");
+    step = await until(() => doc.querySelector("#code") || doc.querySelector("header") || doc.querySelector("[data-testid=totp-secret]") || doc.querySelector("[data-testid=setup-verify]"), 20000, "the code step or the app");
   }
   if (step.id === "code") {
     type(step, totp(process.env.E2E_TOTP || ""));
@@ -221,7 +224,29 @@ if (!process.env.E2E_TOKEN) {
 
 // A role that needs an authenticator app and has none: go through the setup screen
 const wizard = () => /Academic Year Setup/.test(text(doc.body)) && doc.body;
-const secretEl = await until(() => doc.querySelector("[data-testid=totp-secret]") || doc.querySelector("aside nav") || wizard(), 30000, "the app or the setup");
+let secretEl = await until(() => doc.querySelector("[data-testid=totp-secret]") || doc.querySelector("[data-testid=setup-verify]") || doc.querySelector("aside nav") || wizard(), 30000, "the app or the setup");
+if (secretEl.dataset?.testid === "setup-verify") {
+  // A password-only sign-in proves the phone or email before adding an authenticator
+  where = "authenticator setup check";
+  const byText = (t) => [...doc.querySelectorAll("button")].find((b) => text(b) === t);
+  if (!process.env.E2E_OTP_LOG) {
+    note(where, "the setup asks for a code sent to the phone; set E2E_OTP_LOG to the backend's log");
+    console.log(`[${WHO}] ${problems.length} problems:\n  - ${problems.join("\n  - ")}`);
+    process.exit(1);
+  }
+  const fs = await import("node:fs");
+  const before = fs.readFileSync(process.env.E2E_OTP_LOG, "utf8").length;
+  press(await until(() => { const b = byText("Send the code"); return b && !b.disabled && b; }, 5000, "the send button"));
+  const code = await until(() => {
+    const m = [...fs.readFileSync(process.env.E2E_OTP_LOG, "utf8").slice(before).matchAll(/mfa_setup code for [^:]+: (\d{6})/g)];
+    return m.length ? m[m.length - 1][1] : null;
+  }, 10000, "the code in the backend log");
+  if (!/We sent a one-time code to/.test(text(doc.body))) note(where, "doesn't say where the code went");
+  type(await until(() => doc.querySelector("#setup-verify-code"), 5000, "the code box"), code);
+  press(await until(() => { const b = byText("Check code"); return b && !b.disabled && b; }, 5000, "the check button"));
+  secretEl = await until(() => doc.querySelector("[data-testid=totp-secret]"), 10000, "the authenticator key after the check");
+  console.log(`[${WHO}] phone code checked before the authenticator setup`);
+}
 if (secretEl.dataset?.testid === "totp-secret") {
   where = "authenticator setup";
   if (!doc.querySelector("svg[aria-label='QR code for your authenticator app'] path")) note(where, "no QR code drawn");
