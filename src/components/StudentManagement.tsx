@@ -163,6 +163,8 @@ export default function StudentManagement({ onBack }: StudentManagementProps) {
   const [expandedCards, setExpandedCards] = useState<Set<string>>(new Set());
   const [uploadStep, setUploadStep] = useState(1);
   const [uploadProgress, setUploadProgress] = useState(0);
+  // New and updated rows of the file being imported (an admission number already here updates that student)
+  const [importCounts, setImportCounts] = useState<{ add: number; update: number; flags: number } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Calculate statistics
@@ -269,6 +271,7 @@ export default function StudentManagement({ onBack }: StudentManagementProps) {
     }
     setUploadStep(2);
     setUploadProgress(10);
+    setImportCounts(null);
     const fail = (msg: string) => {
       toast.error(msg);
       setUploadStep(1);
@@ -290,10 +293,15 @@ export default function StudentManagement({ onBack }: StudentManagementProps) {
         return fail(`${checked.error_count} row(s) need fixing. ${lines.join('. ')}${more}`);
       }
       setUploadProgress(70);
+      setImportCounts({ add: checked.to_add ?? checked.valid_rows, update: checked.to_update ?? 0, flags: 0 });
       const saved = await importStudents(year.id, body, false);
       setUploadProgress(100);
+      setImportCounts({ add: saved.added ?? saved.saved, update: saved.updated ?? 0, flags: saved.flags ?? 0 });
       setUploadStep(3);
-      toast.success(`${saved.saved} students imported from "${file.name}"`);
+      const parts = [`${saved.added ?? saved.saved} added`];
+      if (saved.updated) parts.push(`${saved.updated} updated`);
+      toast.success(`Students from "${file.name}": ${parts.join(', ')}`);
+      if (saved.flags) toast.info(`${saved.flags} parent(s) share a phone with someone else on record; check them under Parents & Guardians`);
       void loadStudents();
       setTimeout(() => {
         setShowBulkUpload(false);
@@ -1108,7 +1116,11 @@ export default function StudentManagement({ onBack }: StudentManagementProps) {
                 </div>
                 <div>
                   <h3 className="font-semibold text-gray-900">Processing File</h3>
-                  <p className="text-sm text-gray-500 mt-1">Validating and importing student data...</p>
+                  <p className="text-sm text-gray-500 mt-1">
+                    {importCounts
+                      ? `Saving ${importCounts.add} new and ${importCounts.update} updated students...`
+                      : 'Validating and importing student data...'}
+                  </p>
                 </div>
                 <div className="space-y-2">
                   <Progress value={uploadProgress} className="h-2" />
@@ -1124,7 +1136,11 @@ export default function StudentManagement({ onBack }: StudentManagementProps) {
                 </div>
                 <div>
                   <h3 className="font-semibold text-gray-900">Upload Complete!</h3>
-                  <p className="text-sm text-gray-500 mt-1">Students have been successfully imported.</p>
+                  <p className="text-sm text-gray-500 mt-1">
+                    {importCounts
+                      ? `${importCounts.add} new and ${importCounts.update} updated students saved.`
+                      : 'Students have been successfully imported.'}
+                  </p>
                 </div>
               </div>
             )}

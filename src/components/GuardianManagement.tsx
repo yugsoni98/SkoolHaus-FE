@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { DataLoader } from "./LoadingScreen";
 import { motion } from "motion/react";
-import { Users, Search, Phone, Mail, Send, UserCheck, Smartphone, Baby } from "lucide-react";
+import { Users, Search, Phone, Mail, Send, UserCheck, Smartphone, Baby, AlertTriangle } from "lucide-react";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import { Badge } from "./ui/badge";
@@ -10,7 +10,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from ".
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
 import { Avatar, AvatarFallback } from "./ui/avatar";
 import { toast } from "sonner@2.0.3";
-import { listStudents, studentGuardians, inviteGuardian, findGuardiansByPhone, type Guardian } from "../lib/api/people";
+import { listStudents, studentGuardians, inviteGuardian, findGuardiansByPhone, listGuardianFlags, resolveGuardianFlag, type Guardian, type GuardianFlag } from "../lib/api/people";
 import { activeYear, listClasses, text, type SchoolClass } from "../lib/api/academic";
 import { errorMessage } from "../lib/api/client";
 
@@ -41,6 +41,33 @@ export default function GuardianManagement({ sub_modules = [] }: GuardianManagem
   const [loading, setLoading] = useState(false);
   const [phone, setPhone] = useState("");
   const [inviting, setInviting] = useState<string | null>(null);
+  // Guardians an import or admission made beside another with the same phone
+  const [flags, setFlags] = useState<GuardianFlag[]>([]);
+  const [settling, setSettling] = useState<string | null>(null);
+
+  const loadFlags = useCallback(async () => {
+    try {
+      setFlags(await listGuardianFlags());
+    } catch {
+      setFlags([]); // staff who can't see guardians school-wide simply don't get the list
+    }
+  }, []);
+
+  useEffect(() => { void loadFlags(); }, [loadFlags]);
+
+  const settle = async (f: GuardianFlag, action: "separate" | "merge") => {
+    setSettling(f.id);
+    try {
+      await resolveGuardianFlag(f.id, action);
+      setFlags((prev) => prev.filter((x) => x.id !== f.id));
+      toast.success(action === "merge" ? `${f.guardian.name} merged into ${f.other.name}` : "Kept as two different people");
+      if (action === "merge") void loadSection();
+    } catch (e) {
+      toast.error(errorMessage(e, "Couldn't save that"));
+    } finally {
+      setSettling(null);
+    }
+  };
 
   useEffect(() => {
     (async () => {
@@ -191,6 +218,64 @@ export default function GuardianManagement({ sub_modules = [] }: GuardianManagem
           </Button>
         </div>
       </motion.div>
+
+      {flags.length > 0 && (
+        <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="bg-white rounded-xl shadow-sm border border-amber-200 overflow-hidden mb-6">
+          <div className="flex items-center gap-3 px-6 py-4 border-b border-amber-100 bg-amber-50/60">
+            <AlertTriangle className="w-5 h-5 text-amber-600" />
+            <div>
+              <div className="font-semibold text-gray-900">Possible same family ({flags.length})</div>
+              <div className="text-sm text-gray-600">A file or an admission gave a phone already on record under another name. The child was not linked to that person; check and keep them apart or merge them.</div>
+            </div>
+          </div>
+          <Table>
+            <TableHeader>
+              <TableRow className="border-b border-gray-100 bg-gray-50/50">
+                <TableHead className="font-semibold text-gray-900 py-4">Child</TableHead>
+                <TableHead className="font-semibold text-gray-900">New guardian</TableHead>
+                <TableHead className="font-semibold text-gray-900">Already on record</TableHead>
+                <TableHead className="font-semibold text-gray-900">Decide</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {flags.map((f) => (
+                <TableRow key={f.id} className="border-b border-gray-50 hover:bg-gray-50/50 transition-colors">
+                  <TableCell className="py-4">
+                    <div className="font-semibold text-gray-900">{f.student.name}</div>
+                    <div className="text-sm text-gray-500">{f.student.admission_number} · {f.source === "admission" ? "Admission" : "Import"}</div>
+                  </TableCell>
+                  <TableCell>
+                    <div className="text-gray-900">{f.guardian.name}</div>
+                    {f.guardian.phones?.[0] && (
+                      <div className="text-sm text-gray-700 flex items-center gap-1 font-mono"><Phone className="w-3 h-3" />{f.guardian.phones[0]}</div>
+                    )}
+                  </TableCell>
+                  <TableCell>
+                    <div className="text-gray-900">{f.other.name}</div>
+                    <div className="text-sm text-gray-500">
+                      {f.reason === "other_relation" ? "Same name and phone, another relation" : "Same phone, another name"} · {f.other.children} {f.other.children === 1 ? "child" : "children"}
+                    </div>
+                  </TableCell>
+                  <TableCell>
+                    {canManage ? (
+                      <div className="flex flex-wrap gap-2">
+                        <Button size="sm" variant="outline" disabled={settling === f.id} onClick={() => settle(f, "separate")} className="border-gray-200 hover:border-primary hover:text-primary">
+                          Different people
+                        </Button>
+                        <Button size="sm" variant="outline" disabled={settling === f.id || f.guardian.signs_in} onClick={() => settle(f, "merge")} className="border-gray-200 hover:border-primary hover:text-primary">
+                          Same person, merge
+                        </Button>
+                      </div>
+                    ) : (
+                      <span className="text-sm text-gray-400">Waiting for the office</span>
+                    )}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </motion.div>
+      )}
 
       <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
         <Table>
