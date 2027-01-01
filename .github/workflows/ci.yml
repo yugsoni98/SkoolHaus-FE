@@ -24,8 +24,16 @@ jobs:
         run: >-
           npx -y -p typescript@6.0.3 tsc --noEmit --strict --target es2020 --moduleResolution bundler
           --module esnext --lib es2020,dom src/lib/api/*.ts
+      - name: Lint
+        run: npm run lint
+      - name: Unit tests
+        run: npm test
       - name: Offline register queue checks
         run: npm run check:offline
+      - name: Background job checks
+        run: npm run check:jobs
+      - name: Existing pupil step check
+        run: npm run test:existing-pupil
       - name: Build
         run: npx vite build
       - name: Build the emulated click-through
