@@ -20,10 +20,40 @@ export const PURPOSE_NAMES: Record<Purpose, string> = {
   whatsapp: "WhatsApp alerts",
 };
 
-export interface ConsentRow { student_id: string; name: string; admission_number: string; section_id: string; consents: Record<Purpose, boolean | null> }
+/** How an answer was given; a paper form shows its scan or where it is kept, and "missing"
+ * for an older paper answer recorded with neither. */
+export interface ConsentProof { method: "paper" | "app" | "in_person"; proof: "scan" | "note" | "missing" | null; proof_document_id: string | null; paper_kept_at: string | null }
+
+export interface ConsentRow {
+  student_id: string;
+  name: string;
+  admission_number: string;
+  section_id: string;
+  consents: Record<Purpose, boolean | null>;
+  proof?: Record<Purpose, ConsentProof | null>;
+}
 
 export async function consentOverview(yearId: string): Promise<{ purposes: Purpose[]; items: ConsentRow[] }> {
   return api.get("/people/consents", { year_id: yearId });
+}
+
+/** A scan or photo of the signed paper form, kept as the student's consent_form document. */
+export function uploadConsentProof(studentId: string, file: Blob, name?: string): Promise<{ id: string; kind: string }> {
+  return api.post(`/people/students/${studentId}/consents/proof`, file, {
+    query: name ? { name } : {},
+    headers: { "Content-Type": file.type || "application/octet-stream" },
+  });
+}
+
+/** A paper form needs proofDocumentId or paperKeptAt. */
+export function recordPaperConsent(studentId: string, body: {
+  purpose: Purpose; given: boolean; proof_document_id?: string | null; paper_kept_at?: string | null; note?: string | null;
+}): Promise<unknown> {
+  return api.post(`/people/students/${studentId}/consents`, { ...body, method: "paper" });
+}
+
+export function consentProofLink(documentId: string): Promise<{ url: string; expires_in: number }> {
+  return api.get(`/people/consents/proof/${documentId}/link`);
 }
 
 export function downloadConsents(yearId: string, format: SheetFormat): Promise<void> {
@@ -63,6 +93,47 @@ export interface DataRequest {
   decided_at: string | null;
   has_copy: boolean;
   created_at: string | null;
+  plan?: ErasurePlan | null;
+  planned_by?: string | null;
+  planned_at?: string | null;
+}
+
+export interface PlanLine { rule: string; what: string; why: string; count: number; minimal?: boolean }
+
+/** What a deletion request erases, what the school keeps and why, and what stops it now. */
+export interface ErasurePlan {
+  student: { id: string; name: string; admission_number: string };
+  erase: PlanLine[];
+  keep: PlanLine[];
+  guardians: { id: string; name: string; relation: string; action: "erase" | "keep"; why: string }[];
+  accounts: number;
+  blockers: { code: string; message: string; amount?: number }[];
+  fingerprint: string;
+  made_at: string;
+  done?: Record<string, number>;
+}
+
+export function planErasure(id: string): Promise<DataRequest> {
+  return api.post(`/people/data-requests/${id}/erasure-plan`);
+}
+
+/** The second person's approval; the erasure runs at once. */
+export function approveErasure(id: string, fingerprint: string, response: string): Promise<DataRequest> {
+  return api.post(`/people/data-requests/${id}/erasure-approve`, { fingerprint, response });
+}
+
+export interface LegalHold { student_id: string; name: string; admission_number: string; reason: string | null; placed_by: string | null; placed_at: string | null }
+
+export async function listLegalHolds(): Promise<LegalHold[]> {
+  return (await api.get<{ items: LegalHold[] }>("/people/legal-holds", { school_id: school() })).items || [];
+}
+
+export function placeLegalHold(studentId: string, reason: string): Promise<LegalHold> {
+  return api.put(`/people/students/${studentId}/legal-hold`, { reason });
+}
+
+export function liftLegalHold(studentId: string): Promise<LegalHold> {
+  return api.del(`/people/students/${studentId}/legal-hold`);
 }
 
 export async function listDataRequests(status?: "open" | "done" | "refused"): Promise<DataRequest[]> {
