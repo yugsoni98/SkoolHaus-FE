@@ -110,8 +110,15 @@ export function moveApplication(id: string, to: string, note?: string | null): P
   return api.post<Application>(`/admissions/applications/${id}/status`, { to, note: note || null });
 }
 
-export function enrolApplication(id: string, sectionId: string): Promise<{ student_id: string; [key: string]: unknown }> {
-  return api.post(`/admissions/applications/${id}/enrol`, { section_id: sectionId });
+/** Admit an accepted application. When the child looks like a pupil on record the call is
+ * refused with those matches: send link_student_id to admit that pupil again, or
+ * create_anyway_reason to make a new record anyway. */
+export function enrolApplication(
+  id: string,
+  sectionId: string,
+  choice: { link_student_id?: string; create_anyway_reason?: string } = {},
+): Promise<{ student_id: string; [key: string]: unknown }> {
+  return api.post(`/admissions/applications/${id}/enrol`, { section_id: sectionId, ...choice });
 }
 
 export function statusLabel(s: string): string {
