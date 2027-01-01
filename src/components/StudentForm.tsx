@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from "react";
-import { createStudent, addGuardian, splitName, setIdentity, type Relation } from "../lib/api/people";
+import { createStudent, addGuardian, splitName, setIdentity, possibleDuplicates, readmitStudent, type PupilMatch, type Relation } from "../lib/api/people";
+import ExistingPupilStep from "./ExistingPupilStep";
 import { StudentGovCard, EMPTY_GOV, govErrors, govProfile, type GovFields } from "./StudentGovFields";
 import { activeYear, listClasses, listYears, text, type SchoolClass } from "../lib/api/academic";
 import { errorMessage } from "../lib/api/client";
@@ -115,6 +116,8 @@ export default function StudentForm({ open, onOpenChange, studentData, mode, onS
   const [yearNames, setYearNames] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const [gov, setGov] = useState<GovFields>(EMPTY_GOV);
+  // Set when the child looks like a pupil already on record
+  const [matches, setMatches] = useState<PupilMatch[] | null>(null);
 
   // Classes and sections of the current year, for the dropdowns
   useEffect(() => {
@@ -132,7 +135,10 @@ export default function StudentForm({ open, onOpenChange, studentData, mode, onS
   }, [open]);
 
   const className = (c: SchoolClass) => text(c.name) || `Class ${c.grade_level}`;
-  const chosenClass = classes.find((c) => className(c) === formData.class);
+  // Two boards can both have a "Class 6": their board then tells them apart.
+  const classLabel = (c: SchoolClass) =>
+    classes.filter((x) => className(x) === className(c)).length > 1 && c.board ? `${className(c)} (${String(c.board).toUpperCase()})` : className(c);
+  const chosenClass = classes.find((c) => classLabel(c) === formData.class);
   const sectionChoices: { id: string; name: string }[] = ((chosenClass as any)?.sections || []).map((x: any) => ({ id: String(x.id), name: String(x.name) }));
 
   const steps = [
@@ -212,7 +218,18 @@ export default function StudentForm({ open, onOpenChange, studentData, mode, onS
     setCurrentStep(prev => Math.max(prev - 1, 1));
   };
 
-  const handleSubmit = async () => {
+  const finish = (message: string) => {
+    toast.success(message);
+    onSaved?.();
+    onOpenChange(false);
+    setCurrentStep(1);
+    setFormData(initialFormData);
+    setGov(EMPTY_GOV);
+    setErrors({});
+    setMatches(null);
+  };
+
+  const handleSubmit = async (createAnywayReason?: string) => {
     if (!validateStep(currentStep) || saving) return;
     const govProblem = govErrors(gov);
     if (govProblem) {
@@ -228,6 +245,11 @@ export default function StudentForm({ open, onOpenChange, studentData, mode, onS
     const cat = formData.caste.trim().toLowerCase();
     const social = (['general', 'sc', 'st', 'obc'] as const).find((c) => c === cat) || null;
     const roll = parseInt(formData.rollNumber, 10);
+    const enrolment = {
+      section_id: section.id,
+      roll_number: Number.isFinite(roll) && roll > 0 ? roll : null,
+      rte: formData.rteStatus === 'Yes',
+    };
     setSaving(true);
     try {
       const student = await createStudent({
@@ -240,11 +262,16 @@ export default function StudentForm({ open, onOpenChange, studentData, mode, onS
         admission_number: formData.admissionNo.trim() || null,
         ...govProfile(gov),
         enrolment: {
-          section_id: section.id,
-          roll_number: Number.isFinite(roll) && roll > 0 ? roll : null,
-          rte: formData.rteStatus === 'Yes',
+          ...enrolment,
           ...(gov.previousStatus ? { previous_status: gov.previousStatus } : {}),
         },
+        existing_check: {
+          phones: [formData.fatherPhone, formData.motherPhone].map((p) => p.trim()).filter(Boolean),
+          aadhaar: gov.aadhaar || null,
+          pen: gov.pen || null,
+          apaar_id: gov.apaar || null,
+        },
+        create_anyway_reason: createAnywayReason || null,
       } as Parameters<typeof createStudent>[0]);
       if (gov.aadhaar || gov.pen || gov.apaar) {
         await setIdentity(student.id, {
@@ -278,15 +305,32 @@ export default function StudentForm({ open, onOpenChange, studentData, mode, onS
         });
         first = false;
       }
-      toast.success(`Student ${mode === 'add' ? 'added' : 'updated'} successfully!`);
-      onSaved?.();
-      onOpenChange(false);
-      setCurrentStep(1);
-      setFormData(initialFormData);
-      setGov(EMPTY_GOV);
-      setErrors({});
+      finish(`Student ${mode === 'add' ? 'added' : 'updated'} successfully!`);
     } catch (e) {
-      toast.error(errorMessage(e, 'Failed to save student'));
+      const found = possibleDuplicates(e);
+      if (found) setMatches(found);
+      else toast.error(errorMessage(e, 'Failed to save student'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  // The child is already on record: admit that pupil again with the chosen place. Their
+  // guardians stay as on record.
+  const linkExisting = async (m: PupilMatch) => {
+    const section = sectionChoices.find((x) => x.name === formData.section);
+    if (!section || saving) return;
+    const roll = parseInt(formData.rollNumber, 10);
+    setSaving(true);
+    try {
+      await readmitStudent(
+        m.student_id,
+        { section_id: section.id, roll_number: Number.isFinite(roll) && roll > 0 ? roll : null, rte: formData.rteStatus === 'Yes' },
+        'Admitted again from the student form',
+      );
+      finish(`${m.name} is admitted again on their own record`);
+    } catch (e) {
+      toast.error(errorMessage(e, 'Failed to admit the pupil again'));
     } finally {
       setSaving(false);
     }
@@ -495,7 +539,7 @@ export default function StudentForm({ open, onOpenChange, studentData, mode, onS
                   </SelectTrigger>
                   <SelectContent>
                     {classes.map((c) => (
-                      <SelectItem key={c.id} value={className(c)}>{className(c)}</SelectItem>
+                      <SelectItem key={c.id} value={classLabel(c)}>{classLabel(c)}</SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
@@ -880,11 +924,21 @@ export default function StudentForm({ open, onOpenChange, studentData, mode, onS
           transition={{ duration: 0.3 }}
           className="mb-8"
         >
-          {renderStepContent()}
+          {matches ? (
+            <ExistingPupilStep
+              matches={matches}
+              saving={saving}
+              onLink={(m) => void linkExisting(m)}
+              onCreateAnyway={(reason) => void handleSubmit(reason)}
+              onBack={() => setMatches(null)}
+            />
+          ) : (
+            renderStepContent()
+          )}
         </motion.div>
 
         {/* Navigation Buttons */}
-        <div className="flex justify-between items-center pt-8 border-t border-gray-200">
+        {!matches && <div className="flex justify-between items-center pt-8 border-t border-gray-200">
           <Button
             variant="outline"
             onClick={handlePrevious}
@@ -903,7 +957,7 @@ export default function StudentForm({ open, onOpenChange, studentData, mode, onS
 
           {currentStep === steps.length ? (
             <Button
-              onClick={handleSubmit}
+              onClick={() => void handleSubmit()}
               className="flex items-center gap-2 px-6 py-2 bg-primary hover:bg-primary/90 transition-colors"
             >
               <Check className="w-4 h-4" />
@@ -918,7 +972,7 @@ export default function StudentForm({ open, onOpenChange, studentData, mode, onS
               <ChevronRight className="w-4 h-4" />
             </Button>
           )}
-        </div>
+        </div>}
       </DialogContent>
     </Dialog>
   );

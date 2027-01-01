@@ -38,3 +38,9 @@ A role that needs an authenticator app and has none goes through the setup scree
 setup first asks for a code sent to the phone or email (a password-only sign-in more than 30
 minutes after the invite was accepted), set `E2E_OTP_LOG` to the file the backend's console
 goes to: the local fake sender prints the code there and the run reads it.
+
+## The existing-pupil step on its own
+
+`npm run test:existing-pupil` renders the "this looks like an existing pupil" step of an
+admission in jsdom (no backend needed) and checks that it shows the match and its reasons,
+that Link hands back that pupil, and that "Create anyway" needs a reason first.

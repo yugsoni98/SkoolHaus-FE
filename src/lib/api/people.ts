@@ -1,5 +1,5 @@
 /** Students, guardians, staff and enrolments. */
-import { api, getSchoolId } from "./client";
+import { ApiError, api, getSchoolId } from "./client";
 
 export interface StudentRow {
   id: string;
@@ -105,8 +105,57 @@ export function createStudent(body: {
   disability_percent?: number | null;
   indian_national?: boolean | null;
   enrolment?: { section_id: string; roll_number?: number | null; rte?: boolean; joined_on?: string | null; previous_status?: string } | null;
+  /** Guardian phones and ID numbers that find the same child on record; never stored. */
+  existing_check?: ExistingCheck | null;
+  /** A new record although it looks like a pupil on record; kept in the audit log. */
+  create_anyway_reason?: string | null;
 }): Promise<Student> {
   return api.post<Student>("/people/students", { ...body, school_id: school() });
+}
+
+export interface ExistingCheck {
+  phones?: string[];
+  aadhaar?: string | null;
+  pen?: string | null;
+  apaar_id?: string | null;
+}
+
+/** A pupil on record who looks like the child being admitted. */
+export interface PupilMatch {
+  student_id: string;
+  name: string;
+  admission_number: string;
+  birth_date: string | null;
+  status: "enrolled" | "left" | "passed_out" | string;
+  left_on: string | null;
+  last_class: string | null;
+  /** name_birth_phone, aadhaar, pen or apaar */
+  reasons: string[];
+}
+
+/** The matches when an admission was stopped because the child looks like one on record. */
+export function possibleDuplicates(err: unknown): PupilMatch[] | null {
+  if (err instanceof ApiError && err.code === "people.possible_duplicate") {
+    const m = err.details["matches"];
+    return Array.isArray(m) ? (m as PupilMatch[]) : [];
+  }
+  return null;
+}
+
+export const MATCH_REASON: Record<string, string> = {
+  name_birth_phone: "Same name, date of birth and parent phone",
+  aadhaar: "Same Aadhaar",
+  pen: "Same PEN",
+  apaar: "Same APAAR ID",
+};
+
+/** Admit a pupil who left again, on their own record, with a new place. */
+export function readmitStudent(
+  studentId: string,
+  enrolment: { section_id: string; roll_number?: number | null; rte?: boolean; joined_on?: string | null },
+  reason?: string | null,
+): Promise<Student> {
+  return api.post<Student>(`/people/students/${studentId}/readmit`, { enrolment, reason: reason || null });
 }
 
 export function updateStudent(id: string, body: Partial<Omit<Student, "id" | "school_id" | "person_id">>): Promise<Student> {

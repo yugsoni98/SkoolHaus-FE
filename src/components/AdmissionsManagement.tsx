@@ -18,8 +18,9 @@ import {
   type Cycle, type Enquiry, type Application, type SeatPlan,
 } from "../lib/api/admissions";
 import { listYears, listClasses, text, type SchoolClass, type Year } from "../lib/api/academic";
-import { splitName } from "../lib/api/people";
+import { splitName, possibleDuplicates, type PupilMatch } from "../lib/api/people";
 import { errorMessage } from "../lib/api/client";
+import ExistingPupilStep from "./ExistingPupilStep";
 
 interface AdmissionsManagementProps {
   sub_modules?: { id: number; name: string }[];
@@ -70,12 +71,19 @@ export default function AdmissionsManagement({ sub_modules = [] }: AdmissionsMan
   const [form, setForm] = useState<Record<string, string>>({});
   const [target, setTarget] = useState<Application | null>(null);
   const [saving, setSaving] = useState(false);
+  const [matches, setMatches] = useState<PupilMatch[] | null>(null);
 
   const cycle = cycles.find((c) => c.id === cycleId) || null;
+  const board = years.find((y) => y.id === cycle?.year_id)?.board || null;
+  // One row per grade: a school with two boards has two "Class 6" classes, but seats and
+  // applications are per grade.
+  const grades = classes.filter((c, i) => classes.findIndex((x) => x.grade_level === c.grade_level) === i);
   const set = (k: string, v: string) => setForm((f) => ({ ...f, [k]: v }));
   const className = (c: SchoolClass) => text(c.name) || `Class ${c.grade_level}`;
+  // A class without a board of its own follows the year's board.
+  const sameBoard = (c: SchoolClass) => (c.board || board || "") === (board || "");
   const gradeName = (g: string) => {
-    const c = classes.find((x) => x.grade_level === g);
+    const c = classes.find((x) => x.grade_level === g && sameBoard(x)) || classes.find((x) => x.grade_level === g);
     return c ? className(c) : `Class ${g}`;
   };
 
@@ -109,6 +117,7 @@ export default function AdmissionsManagement({ sub_modules = [] }: AdmissionsMan
 
   const open = (d: typeof dialog, init: Record<string, string> = {}) => {
     setForm(init);
+    setMatches(null);
     setDialog(d);
   };
 
@@ -169,16 +178,29 @@ export default function AdmissionsManagement({ sub_modules = [] }: AdmissionsMan
 
   const saveSeats = () => {
     if (!cycle) return;
-    const rows = classes
+    const rows = grades
       .map((c) => ({ grade_level: c.grade_level, total_seats: parseInt(seatDraft[c.grade_level] || "", 10) }))
       .filter((r) => Number.isFinite(r.total_seats) && r.total_seats >= 0);
     if (!rows.length) return toast.error("Enter the seats for at least one class");
     void run(() => putSeats(cycle.id, rows), "Seats saved");
   };
 
-  const enrol = () => {
+  const enrol = async (choice: { link_student_id?: string; create_anyway_reason?: string } = {}) => {
     if (!target || !form.section_id) return toast.error("Choose a section");
-    void run(() => enrolApplication(target.id, form.section_id), "Student admitted and enrolled");
+    setSaving(true);
+    try {
+      await enrolApplication(target.id, form.section_id, choice);
+      toast.success(choice.link_student_id ? "Linked to the existing pupil and admitted" : "Student admitted and enrolled");
+      setMatches(null);
+      setDialog(null);
+      await loadCycle();
+    } catch (e) {
+      const found = possibleDuplicates(e);
+      if (found) setMatches(found);
+      else toast.error(errorMessage(e));
+    } finally {
+      setSaving(false);
+    }
   };
 
   const toApplication = (e: Enquiry) => open("application", {
@@ -199,9 +221,17 @@ export default function AdmissionsManagement({ sub_modules = [] }: AdmissionsMan
     { label: "Enrolled", value: applications.filter((a) => a.status === "enrolled").length, icon: CheckCircle2, bg: "bg-emerald-50", fg: "text-emerald-600" },
   ];
 
-  const enrolSections: { id: string; name: string }[] = target
-    ? ((classes.find((c) => c.grade_level === target.grade_level) as any)?.sections || []).map((x: any) => ({ id: String(x.id), name: String(x.name) }))
-    : [];
+  // The classes of the applied grade. With two boards teaching the same grade, the year's
+  // board picks one; where that doesn't settle it, every section is shown with its board.
+  const gradeClasses = target ? classes.filter((c) => c.grade_level === target.grade_level) : [];
+  const ofBoard = gradeClasses.filter((c) => sameBoard(c));
+  const enrolClasses = gradeClasses.length > 1 && ofBoard.length === 1 ? ofBoard : gradeClasses;
+  const enrolSections: { id: string; name: string }[] = enrolClasses.flatMap((c) =>
+    (((c as any).sections || []) as any[]).map((x) => ({
+      id: String(x.id),
+      name: enrolClasses.length > 1 ? `${x.name} · ${className(c)}${c.board ? ` (${String(c.board).toUpperCase()})` : ""}` : String(x.name),
+    })),
+  );
 
   const field = (k: string, label: string, props: Record<string, unknown> = {}) => (
     <div className="space-y-2">
@@ -218,7 +248,7 @@ export default function AdmissionsManagement({ sub_modules = [] }: AdmissionsMan
           <SelectValue placeholder="Select class" />
         </SelectTrigger>
         <SelectContent>
-          {classes.map((c) => (
+          {grades.map((c) => (
             <SelectItem key={c.id} value={c.grade_level}>{className(c)}</SelectItem>
           ))}
         </SelectContent>
@@ -439,7 +469,7 @@ export default function AdmissionsManagement({ sub_modules = [] }: AdmissionsMan
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {classes.map((c) => {
+                  {grades.map((c) => {
                     const plan = seats.find((x) => x.grade_level === c.grade_level);
                     return (
                       <TableRow key={c.id} className="border-b border-gray-50 hover:bg-gray-50/50 transition-colors">
@@ -478,7 +508,7 @@ export default function AdmissionsManagement({ sub_modules = [] }: AdmissionsMan
               {dialog === "cycle" ? "New Admission Season" : dialog === "enquiry" ? "Add Enquiry" : dialog === "application" ? "Add Application" : "Admit Student"}
             </DialogTitle>
             <DialogDescription>
-              {dialog === "cycle" ? "The dates when this school takes applications" : dialog === "enrol" ? "Choose the section for this child" : "Details from the parent"}
+              {dialog === "cycle" ? "The dates when this school takes applications" : dialog === "enrol" ? (matches ? "This looks like an existing pupil" : "Choose the section for this child") : "Details from the parent"}
             </DialogDescription>
           </DialogHeader>
 
@@ -580,7 +610,17 @@ export default function AdmissionsManagement({ sub_modules = [] }: AdmissionsMan
               </>
             )}
 
-            {dialog === "enrol" && target && (
+            {dialog === "enrol" && target && matches && (
+              <ExistingPupilStep
+                matches={matches}
+                saving={saving}
+                onLink={(m) => void enrol({ link_student_id: m.student_id })}
+                onCreateAnyway={(reason) => void enrol({ create_anyway_reason: reason })}
+                onBack={() => setMatches(null)}
+              />
+            )}
+
+            {dialog === "enrol" && target && !matches && (
               <div className="space-y-2">
                 <Label className="text-sm font-medium text-gray-700">Section of {gradeName(target.grade_level)} *</Label>
                 <Select value={form.section_id || ""} onValueChange={(v) => set("section_id", v)}>
@@ -594,16 +634,16 @@ export default function AdmissionsManagement({ sub_modules = [] }: AdmissionsMan
               </div>
             )}
 
-            <div className="flex gap-3 pt-4">
+            {!(dialog === "enrol" && matches) && <div className="flex gap-3 pt-4">
               <Button variant="outline" className="flex-1 h-11 border-gray-200" onClick={() => setDialog(null)}>Cancel</Button>
               <Button
                 className="flex-1 h-11 bg-primary hover:bg-primary/90"
                 disabled={saving}
-                onClick={dialog === "cycle" ? saveCycle : dialog === "enquiry" ? saveEnquiry : dialog === "application" ? saveApplication : enrol}
+                onClick={dialog === "cycle" ? saveCycle : dialog === "enquiry" ? saveEnquiry : dialog === "application" ? saveApplication : () => void enrol()}
               >
                 {saving ? "Saving..." : dialog === "enrol" ? "Admit" : "Save"}
               </Button>
-            </div>
+            </div>}
           </div>
         </DialogContent>
       </Dialog>
