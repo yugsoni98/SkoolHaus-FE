@@ -25,6 +25,8 @@ desktop and a phone-sized window, and saves a screenshot of every screen in `e2e
 `e2e/emulated/run.mjs` runs the app in jsdom, an emulated browser, against a running backend:
 it signs in, opens every screen and every tab in the sidebar, and reports page errors,
 failed API calls, error messages and placeholder screens. It doesn't check layout or CSS.
+On Settings it changes one number, saves it, checks that a value out of range is refused
+under its box, and puts the number back as it was.
 
 ```
 VITE_API_BASE_URL=http://localhost:8000 npx vite build --ssr e2e/emulated/entry.tsx --outDir e2e/emulated/out
