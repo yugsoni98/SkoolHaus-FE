@@ -1,12 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "motion/react";
-import { Check, Copy, Download, KeyRound, Lock, ShieldCheck, Smartphone } from "lucide-react";
+import { Check, Copy, Download, KeyRound, Lock, Send, ShieldCheck, Smartphone } from "lucide-react";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import { Label } from "./ui/label";
 import { Checkbox } from "./ui/checkbox";
 import { Alert, AlertDescription } from "./ui/alert";
-import { AuthenticatorSecret, confirmAuthenticator, startAuthenticatorSetup } from "../lib/api/auth";
+import {
+  AuthenticatorSecret,
+  SetupProof,
+  confirmAuthenticator,
+  isSetupCodeRequired,
+  sendAuthenticatorSetupCode,
+  startAuthenticatorSetup,
+} from "../lib/api/auth";
 import { errorMessage } from "../lib/api/client";
 import { qrSvgPath } from "../lib/qr";
 
@@ -17,13 +24,14 @@ interface Props {
   cancelLabel?: string;
 }
 
-type Step = "scan" | "code" | "codes";
+type Step = "verify" | "scan" | "code" | "codes";
 
 function grouped(secret: string): string {
   return secret.replace(/(.{4})/g, "$1 ").trim();
 }
 
-/** Scan or type the key, check one code, then keep the backup codes. */
+/** Scan or type the key, check one code, then keep the backup codes. A sign-in that may
+ * only set up the app first proves the account's phone or email with a one-time code. */
 export default function AuthenticatorSetup({ onDone, onCancel, cancelLabel = "Cancel" }: Props) {
   const [step, setStep] = useState<Step>("scan");
   const [setup, setSetup] = useState<AuthenticatorSecret | null>(null);
@@ -33,19 +41,45 @@ export default function AuthenticatorSetup({ onDone, onCancel, cancelLabel = "Ca
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState<"key" | "codes" | null>(null);
+  const [needsProof, setNeedsProof] = useState(false);
+  const [challenge, setChallenge] = useState<{ challenge_id: string; sent_to: string } | null>(null);
+  const [proofCode, setProofCode] = useState("");
 
-  const start = async () => {
+  const start = async (proof?: SetupProof) => {
     setBusy(true);
     setError("");
     try {
-      setSetup(await startAuthenticatorSetup());
+      setSetup(await startAuthenticatorSetup(proof));
       setStep("scan");
       setCode("");
     } catch (err) {
-      setError(errorMessage(err, "Couldn't start the setup. Please try again."));
+      if (!proof && isSetupCodeRequired(err)) {
+        setNeedsProof(true);
+        setStep("verify");
+      } else {
+        setError(errorMessage(err, proof ? "That code didn't work. Please check it or send a new one." : "Couldn't start the setup. Please try again."));
+      }
     } finally {
       setBusy(false);
     }
+  };
+
+  const sendCode = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      setChallenge(await sendAuthenticatorSetupCode());
+      setProofCode("");
+    } catch (err) {
+      setError(errorMessage(err, "Couldn't send the code. Please try again."));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const verify = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (challenge) void start({ challenge_id: challenge.challenge_id, code: proofCode });
   };
 
   // Start once; a second start would replace the key the person is about to scan.
@@ -110,6 +144,7 @@ export default function AuthenticatorSetup({ onDone, onCancel, cancelLabel = "Ca
   };
 
   const steps: { key: Step; label: string }[] = [
+    ...(needsProof ? [{ key: "verify" as Step, label: "Verify" }] : []),
     { key: "scan", label: "Add" },
     { key: "code", label: "Check" },
     { key: "codes", label: "Save codes" },
@@ -138,6 +173,81 @@ export default function AuthenticatorSetup({ onDone, onCancel, cancelLabel = "Ca
         <Alert variant="destructive">
           <AlertDescription className="text-sm">{error}</AlertDescription>
         </Alert>
+      )}
+
+      {step === "verify" && (
+        <motion.form
+          data-testid="setup-verify"
+          onSubmit={verify}
+          initial={{ opacity: 0, x: -20 }}
+          animate={{ opacity: 1, x: 0 }}
+          className="space-y-5"
+        >
+          <div className="flex items-start gap-3 text-sm text-gray-600">
+            <Send className="w-5 h-5 text-skoolhaus-blue shrink-0 mt-0.5" />
+            <p>
+              {challenge
+                ? `We sent a one-time code to ${challenge.sent_to}. Type it here to carry on.`
+                : "To keep your account safe, we first check it's you. We'll send a one-time code to the phone or email on your account."}
+            </p>
+          </div>
+          {challenge && (
+            <div className="space-y-2">
+              <Label htmlFor="setup-verify-code" className="text-gray-700 font-medium">
+                One-time code
+              </Label>
+              <div className="relative">
+                <Lock className="absolute left-3 top-3 h-5 w-5 text-gray-400" />
+                <Input
+                  id="setup-verify-code"
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  placeholder="Enter the 6-digit code"
+                  value={proofCode}
+                  maxLength={7}
+                  onChange={(e) => setProofCode(e.target.value.replace(/[^\d ]/g, ""))}
+                  className="pl-10 h-12 rounded-xl border-2 border-gray-200 focus:border-skoolhaus-blue focus:ring-skoolhaus-blue/20 bg-white/80 tracking-widest"
+                  autoFocus
+                  required
+                />
+              </div>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={sendCode}
+                className="text-xs text-skoolhaus-blue hover:underline disabled:opacity-50"
+              >
+                Send a new code
+              </button>
+            </div>
+          )}
+          <div className="flex gap-3">
+            {onCancel && (
+              <Button type="button" variant="outline" className="flex-1 h-12 rounded-xl" onClick={onCancel}>
+                {cancelLabel}
+              </Button>
+            )}
+            {challenge ? (
+              <Button
+                type="submit"
+                disabled={busy || proofCode.replace(/\s/g, "").length !== 6}
+                className="flex-1 h-12 rounded-xl bg-gradient-to-r from-skoolhaus-blue to-skoolhaus-green text-white font-medium"
+              >
+                {busy ? "Checking..." : "Check code"}
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                disabled={busy}
+                onClick={sendCode}
+                className="flex-1 h-12 rounded-xl bg-gradient-to-r from-skoolhaus-blue to-skoolhaus-green text-white font-medium"
+              >
+                {busy ? "Sending..." : "Send the code"}
+              </Button>
+            )}
+          </div>
+        </motion.form>
       )}
 
       {step === "scan" && (

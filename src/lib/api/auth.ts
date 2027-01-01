@@ -101,9 +101,29 @@ export interface AuthenticatorSecret {
   otpauth_uri: string;
 }
 
+/** The code a sign-in that may only set up an authenticator must give first. */
+export interface SetupProof {
+  challenge_id: string;
+  code: string;
+}
+
+/** True when the server wants a code sent to the account's own phone or email first. */
+export function isSetupCodeRequired(err: unknown): boolean {
+  return err instanceof ApiError && err.code === "auth.mfa_setup_code_required";
+}
+
+/** Send that code; the answer says where it went, partly hidden. */
+export function sendAuthenticatorSetupCode(): Promise<{ challenge_id: string; sent_to: string }> {
+  return api.post("/me/mfa/totp/code", undefined, { school: false });
+}
+
 /** Start (or restart) setup: a new secret that only counts once a code from it is checked. */
-export function startAuthenticatorSetup(): Promise<AuthenticatorSecret> {
-  return api.post<AuthenticatorSecret>("/me/mfa/totp", undefined, { school: false });
+export function startAuthenticatorSetup(proof?: SetupProof): Promise<AuthenticatorSecret> {
+  return api.post<AuthenticatorSecret>(
+    "/me/mfa/totp",
+    proof ? { challenge_id: proof.challenge_id, code: proof.code.replace(/\s+/g, "") } : undefined,
+    { school: false },
+  );
 }
 
 /** Check the first code; the answer is the one-time list of backup codes. */
