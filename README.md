@@ -32,9 +32,19 @@ nginx serves the built app and passes `/api` to `API_UPSTREAM`, so the app and t
 share one address. To run the whole system, use `docker-compose.full.yml` in the EduCore
 repo.
 
+nginx also sends the security headers (a Content-Security-Policy that lists Google Fonts
+and Razorpay's checkout, HSTS when the visit came over HTTPS) on every path. Serve it
+behind HTTPS (a load balancer, Caddy or Cloudflare). Two more settings:
+
+- `REAL_IP_FROM`: the address or network of a load balancer in front, whose
+  `X-Forwarded-For` is believed (none by default). The API gets the visitor's own address.
+- `CSP_EXTRA_CONNECT`: another address the app may call, when the image was built with
+  `VITE_API_BASE_URL` pointing at a separate API.
+
 ## Checks on GitHub
 
 `.github/workflows/ci.yml` runs on every pull request and on pushes to `main` and `dev`:
 a strict type check of the API client, the production build, the build of the emulated
 click-through, `npm audit` for the shipped packages, and the Docker image with a health
-check.
+check and its security headers. `codeql.yml` and `secrets.yml` (gitleaks) scan the code
+and every commit; Dependabot opens update pull requests each week.
