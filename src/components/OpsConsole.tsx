@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { motion } from "motion/react";
-import { Building2, History, Lock, LogOut, Mail, Plus, RefreshCw, Search, ShieldCheck, Trash2, User } from "lucide-react";
+import { AlertTriangle, Building2, History, Lock, LogOut, Mail, Plus, RefreshCw, RotateCcw, Search, ShieldCheck, Trash2, User, XCircle } from "lucide-react";
 import { Toaster, toast } from "sonner";
 import { Card, CardContent, CardHeader, CardTitle } from "./ui/card";
 import { Button } from "./ui/button";
@@ -18,6 +18,8 @@ import { errorMessage } from "../lib/api/client";
 import {
   addSchool,
   changeStatus,
+  dismissFailedJob,
+  failedJobs,
   listTenants,
   onOpsSignedOut,
   onboard,
@@ -27,9 +29,12 @@ import {
   opsSignOut,
   opsSignedIn,
   resendOwnerInvite,
+  retryFailedJob,
   setSchoolModule,
   switchableModules,
   tenantDetail,
+  type FailedJob,
+  type FailedJobState,
   type Operator,
   type OpsEvent,
   type Tenant,
@@ -60,7 +65,158 @@ const ACTION: Record<string, string> = {
   "platform.module.enabled": "Switched a module on",
   "platform.module.disabled": "Switched a module off",
   "identity.owner.invite_resent": "Sent the owner's invite again",
+  "platform.failed_job.retried": "Ran a failed job again",
+  "platform.failed_job.dismissed": "Dismissed a failed job",
+  "platform.failed_jobs.viewed": "Looked at failed jobs",
 };
+
+const JOB_STATE: Record<FailedJob["state"], { label: string; tone: string }> = {
+  open: { label: "Open", tone: "bg-red-100 text-red-800" },
+  retried: { label: "Run again", tone: "bg-blue-100 text-blue-800" },
+  dismissed: { label: "Dismissed", tone: "bg-gray-200 text-gray-700" },
+};
+
+/** Background jobs that failed every retry: see why, run one again, or dismiss it with a note. */
+function FailedJobs() {
+  const [state, setState] = useState<FailedJobState>("open");
+  const [data, setData] = useState<{ items: FailedJob[]; open: number } | null>(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState<string | null>(null);
+  const [dismissing, setDismissing] = useState<FailedJob | null>(null);
+  const [note, setNote] = useState("");
+
+  const load = useCallback(async () => {
+    setError("");
+    try {
+      setData(await failedJobs(state));
+    } catch (err) {
+      setError(errorMessage(err, "Couldn't load failed jobs."));
+    }
+  }, [state]);
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const retry = async (j: FailedJob) => {
+    setBusy(j.id);
+    try {
+      await retryFailedJob(j.id);
+      toast.success("Queued to run again.");
+      await load();
+    } catch (err) {
+      toast.error(errorMessage(err, "Couldn't run it again."));
+    } finally {
+      setBusy(null);
+    }
+  };
+  const dismiss = async () => {
+    if (!dismissing) return;
+    setBusy(dismissing.id);
+    try {
+      await dismissFailedJob(dismissing.id, note.trim());
+      toast.success("Dismissed.");
+      setDismissing(null);
+      setNote("");
+      await load();
+    } catch (err) {
+      toast.error(errorMessage(err, "Couldn't dismiss it."));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <Card className={card}>
+      <CardHeader className="space-y-3">
+        <div className="flex items-center justify-between">
+          <CardTitle>Jobs that failed every retry</CardTitle>
+          <div className="flex items-center gap-2">
+            {data && data.open > 0 && <Badge className="text-xs bg-red-100 text-red-800">{data.open} open</Badge>}
+            <select
+              aria-label="Show"
+              className="h-11 rounded-xl border-2 border-gray-200 bg-white/80 px-3 text-sm"
+              value={state}
+              onChange={(e) => setState(e.target.value as FailedJobState)}
+            >
+              <option value="open">Open</option>
+              <option value="retried">Run again</option>
+              <option value="dismissed">Dismissed</option>
+              <option value="all">All</option>
+            </select>
+            <Button variant="outline" size="sm" onClick={() => void load()} aria-label="Refresh">
+              <RefreshCw className="w-4 h-4" />
+            </Button>
+          </div>
+        </div>
+      </CardHeader>
+      <CardContent className="space-y-2">
+        {error && (
+          <div className="text-center py-6 space-y-2">
+            <p className="text-sm text-red-600">{error}</p>
+            <Button variant="outline" size="sm" onClick={() => void load()}>
+              <RefreshCw className="w-4 h-4 mr-2" />
+              Try again
+            </Button>
+          </div>
+        )}
+        {!error && data === null && <div className="h-40 rounded-2xl bg-gray-100/70 animate-pulse" />}
+        {data?.items.length === 0 && <p className="text-sm text-gray-500 text-center py-10">Nothing here. Every job ran.</p>}
+        {data?.items.map((j) => (
+          <div key={j.id} className="p-3 rounded-xl border border-gray-100 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <p className="font-medium text-gray-900 text-sm truncate">{j.event || j.task}</p>
+                <p className="text-xs text-gray-500">
+                  {en(j.org_name) || "No organisation"} · failed {when(j.failed_at)}
+                </p>
+              </div>
+              <Badge className={`text-xs ${JOB_STATE[j.state].tone}`}>{JOB_STATE[j.state].label}</Badge>
+            </div>
+            <p className="text-xs font-mono text-gray-700 bg-gray-50 rounded-lg p-2 break-all">{j.error}</p>
+            {j.state !== "open" && (
+              <p className="text-xs text-gray-500">
+                {j.handled_by || "Someone"} · {when(j.retried_at || j.dismissed_at)}
+                {j.note ? `: ${j.note}` : ""}
+              </p>
+            )}
+            {j.state === "open" && (
+              <div className="flex gap-2">
+                <Button size="sm" className={primary} disabled={!j.can_retry || busy === j.id} onClick={() => void retry(j)}>
+                  <RotateCcw className="w-4 h-4 mr-1" />
+                  Run again
+                </Button>
+                <Button size="sm" variant="outline" disabled={busy === j.id} onClick={() => setDismissing(j)}>
+                  <XCircle className="w-4 h-4 mr-1" />
+                  Dismiss
+                </Button>
+              </div>
+            )}
+          </div>
+        ))}
+      </CardContent>
+      <Dialog open={!!dismissing} onOpenChange={(o) => !o && setDismissing(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Dismiss this failed job?</DialogTitle>
+            <DialogDescription>It won't run again. Say why, for the team's activity log and the school's own audit log.</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2">
+            <Label htmlFor="dismiss-note">Why</Label>
+            <Textarea id="dismiss-note" value={note} onChange={(e) => setNote(e.target.value)} placeholder="For example: the school sent this notice again by hand" />
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" onClick={() => setDismissing(null)}>
+              Cancel
+            </Button>
+            <Button className={primary} disabled={note.trim().length < 5 || busy === dismissing?.id} onClick={() => void dismiss()}>
+              Dismiss
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+    </Card>
+  );
+}
 
 /** The SkoolHaus team's own sign-in. School accounts can't sign in here. */
 function OpsSignIn({ onDone }: { onDone: () => void }) {
@@ -550,6 +706,10 @@ function Console({ me, onSignOut }: { me: Operator; onSignOut: () => void }) {
               <History className="w-4 h-4 mr-2" />
               Activity log
             </TabsTrigger>
+            <TabsTrigger value="failed">
+              <AlertTriangle className="w-4 h-4 mr-2" />
+              Failed jobs
+            </TabsTrigger>
           </TabsList>
           <TabsContent value="orgs">
             <div className="grid grid-cols-1 xl:grid-cols-5 gap-6">
@@ -651,6 +811,9 @@ function Console({ me, onSignOut }: { me: Operator; onSignOut: () => void }) {
                 ))}
               </CardContent>
             </Card>
+          </TabsContent>
+          <TabsContent value="failed">
+            <FailedJobs />
           </TabsContent>
         </Tabs>
       </main>
