@@ -24,6 +24,8 @@ jobs:
         run: >-
           npx -y -p typescript@6.0.3 tsc --noEmit --strict --target es2020 --moduleResolution bundler
           --module esnext --lib es2020,dom src/lib/api/*.ts
+      - name: Offline register queue checks
+        run: npm run check:offline
       - name: Build
         run: npx vite build
       - name: Build the emulated click-through

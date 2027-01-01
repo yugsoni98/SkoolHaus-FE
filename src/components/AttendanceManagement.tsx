@@ -13,8 +13,9 @@ import { Avatar, AvatarFallback } from "./ui/avatar";
 import { Label } from "./ui/label";
 import { toast } from "sonner@2.0.3";
 import {
-  getSheet, saveSheet, voidSheet, listLeave, requestLeave, decideLeave, shortage, staffDays, markStaffDay, listStaffLeave,
+  getSheet, saveSheet, voidSheet, listLeave, requestLeave, decideLeave, shortage, markStaffDay, listStaffLeave,
   decideStaffLeave, isoDay, attendanceSetup, queueSheet, isOffline, type Sheet, type Mark, type Leave, type StaffDay,
+  staffDayFull, saveAttendanceSetting, type StaffDayRules,
   type AttendanceSetup,
 } from "../lib/api/attendance";
 import { DevicesPanel, UdiseCard, OfflineBanner, RegisterButtons } from "./AttendanceExtras";
@@ -85,6 +86,9 @@ export default function AttendanceManagement({ sub_modules = [] }: AttendanceMan
   const [staff, setStaff] = useState<StaffDay[]>([]);
   const [staffLeaves, setStaffLeaves] = useState<Leave[]>([]);
   const [staffNames, setStaffNames] = useState<Record<string, string>>({});
+  const [rules, setRules] = useState<StaffDayRules | null>(null);
+  const [rulesForm, setRulesForm] = useState({ day_starts: "09:00", late_grace_minutes: "10", double_tap_minutes: "2", future_minutes: "30" });
+  const canSetRules = canDo("platform.setting.manage", true);
 
   useEffect(() => {
     (async () => {
@@ -168,8 +172,11 @@ export default function AttendanceManagement({ sub_modules = [] }: AttendanceMan
 
   const loadStaff = useCallback(async () => {
     try {
-      const [d, l] = await Promise.all([staffDays(day), canManage ? listStaffLeave("pending").catch(() => []) : Promise.resolve([])]);
+      const [full, l] = await Promise.all([staffDayFull(day), canManage ? listStaffLeave("pending").catch(() => []) : Promise.resolve([])]);
+      const d = full.items;
       setStaff(d);
+      setRules(full.rules);
+      if (full.rules) setRulesForm({ day_starts: full.rules.day_starts, late_grace_minutes: String(full.rules.late_grace_minutes), double_tap_minutes: String(full.rules.double_tap_minutes), future_minutes: String(full.rules.future_minutes) });
       setStaffLeaves(l);
       if (l.length) {
         const all = await listStaff().catch(() => []);
@@ -241,13 +248,44 @@ export default function AttendanceManagement({ sub_modules = [] }: AttendanceMan
 
   const decide = async (l: Leave, ok: boolean, isStaff = false) => {
     try {
-      await (isStaff ? decideStaffLeave(l.id, ok) : decideLeave(l.id, ok));
-      toast.success(ok ? "Leave approved" : "Leave rejected");
+      if (isStaff && ok) {
+        const r = await decideStaffLeave(l.id, ok);
+        const off = r.days_off?.length ? `; ${r.days_off.length} weekly off or holiday ${r.days_off.length === 1 ? "day" : "days"} left as ${r.days_off.length === 1 ? "it was" : "they were"}` : "";
+        toast.success(`Leave approved for ${r.days_marked ?? 0} school ${r.days_marked === 1 ? "day" : "days"}${off}`);
+        if (r.clashes?.length) toast.warning(`Present on ${r.clashes.map(shortDate).join(", ")}: kept as present. Check ${r.clashes.length === 1 ? "that day" : "those days"}.`);
+      } else {
+        await (isStaff ? decideStaffLeave(l.id, ok) : decideLeave(l.id, ok));
+        toast.success(ok ? "Leave approved" : "Leave rejected");
+      }
       void (isStaff ? loadStaff() : loadLeaves());
     } catch (e) {
       toast.error(errorMessage(e));
     }
   };
+
+  const saveRules = async () => {
+    const num = (v: string, lo: number, hi: number) => Math.min(hi, Math.max(lo, parseInt(v, 10) || 0));
+    if (!/^\d{2}:\d{2}$/.test(rulesForm.day_starts)) return toast.error("Give the start time like 09:00");
+    setSaving(true);
+    try {
+      await saveAttendanceSetting("staff_day_starts", rulesForm.day_starts);
+      await saveAttendanceSetting("staff_late_grace_minutes", num(rulesForm.late_grace_minutes, 0, 240));
+      await saveAttendanceSetting("punch_double_tap_minutes", num(rulesForm.double_tap_minutes, 0, 30));
+      await saveAttendanceSetting("punch_future_minutes", num(rulesForm.future_minutes, 1, 1440));
+      toast.success("Punch rules saved");
+      void loadStaff();
+    } catch (e) {
+      toast.error(errorMessage(e, "Punch rules not saved"));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const flagBadges = (s: StaffDay) => (s.flags || []).map((f) => {
+    const text = f === "missing_out" ? "Missing out" : f === "late" ? `Late${s.late_minutes ? ` ${s.late_minutes} min` : ""}` : f === "leave_clash" ? (s.status === "leave" ? "Punched in on leave" : "On leave, but present") : f === "clock" ? `${s.ignored_punches} ${s.ignored_punches === 1 ? "punch" : "punches"} not counted (machine clock)` : f;
+    const tone = f === "leave_clash" ? "bg-red-50 text-red-700 border-red-200" : f === "clock" ? "bg-slate-50 text-slate-700 border-slate-200" : "bg-amber-50 text-amber-700 border-amber-200";
+    return <Badge key={f} className={`border font-medium ${tone}`}>{text}</Badge>;
+  });
 
   const staffMark = async (s: StaffDay, status: string) => {
     try {
@@ -550,6 +588,7 @@ export default function AttendanceManagement({ sub_modules = [] }: AttendanceMan
                       {s.first_in ? new Date(s.first_in).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" }) : "-"}
                       {" / "}
                       {s.last_out ? new Date(s.last_out).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" }) : "-"}
+                      {(s.flags || []).length > 0 && <div className="flex flex-wrap gap-1 mt-1 font-sans">{flagBadges(s)}</div>}
                     </TableCell>
                     <TableCell>
                       {canManage && s.source !== "device" ? (
@@ -567,6 +606,33 @@ export default function AttendanceManagement({ sub_modules = [] }: AttendanceMan
               </TableBody>
             </Table>
           </div>
+          {canSetRules && rules && (
+            <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6 mb-6">
+              <h3 className="font-semibold text-gray-900 mb-1">Punch rules</h3>
+              <p className="text-sm text-gray-600 mb-4">How the punch machines' records become staff days.</p>
+              <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+                <div className="space-y-2">
+                  <Label className="text-sm font-medium text-gray-700">Day starts at</Label>
+                  <Input type="time" value={rulesForm.day_starts} onChange={(e) => setRulesForm((f) => ({ ...f, day_starts: e.target.value }))} className="h-11 border-gray-200 focus:border-primary font-mono" />
+                </div>
+                <div className="space-y-2">
+                  <Label className="text-sm font-medium text-gray-700">Late after (minutes' grace)</Label>
+                  <Input inputMode="numeric" value={rulesForm.late_grace_minutes} onChange={(e) => setRulesForm((f) => ({ ...f, late_grace_minutes: e.target.value }))} className="h-11 border-gray-200 focus:border-primary font-mono" />
+                </div>
+                <div className="space-y-2">
+                  <Label className="text-sm font-medium text-gray-700">Taps within (minutes) are one</Label>
+                  <Input inputMode="numeric" value={rulesForm.double_tap_minutes} onChange={(e) => setRulesForm((f) => ({ ...f, double_tap_minutes: e.target.value }))} className="h-11 border-gray-200 focus:border-primary font-mono" />
+                </div>
+                <div className="space-y-2">
+                  <Label className="text-sm font-medium text-gray-700">Ignore punches ahead by (minutes)</Label>
+                  <Input inputMode="numeric" value={rulesForm.future_minutes} onChange={(e) => setRulesForm((f) => ({ ...f, future_minutes: e.target.value }))} className="h-11 border-gray-200 focus:border-primary font-mono" />
+                </div>
+              </div>
+              <div className="flex justify-end mt-4">
+                <Button disabled={saving} onClick={saveRules} className="bg-primary hover:bg-primary/90">Save Rules</Button>
+              </div>
+            </div>
+          )}
           {staffLeaves.length > 0 && (
             <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
               <div className="p-6 border-b border-gray-100"><h3 className="font-semibold text-gray-900">Staff leave waiting for approval</h3></div>

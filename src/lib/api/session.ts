@@ -85,6 +85,11 @@ const wide = (p: MyPermissions, code: string) => {
 
 let current: Session | null = null;
 
+/** The account signed in, or null; things kept on the device are kept per account. */
+export function signedInAccount(): string | null {
+  return current?.me.account_id ?? null;
+}
+
 /** Whether the person signed in holds a permission code (schoolWide: for the whole school). */
 export function canDo(code: string, schoolWide = false): boolean {
   if (!current) return false;
