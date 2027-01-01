@@ -57,6 +57,13 @@ export interface Invoice {
   paid: number;
   due: number;
   year_id: string;
+  /** Raised by hand for one pupil, not from a fee structure. */
+  ad_hoc?: boolean;
+  /** Why an invoice raised by hand was raised. */
+  note?: string | null;
+  /** Set once the invoice is voided (status "cancelled"). */
+  void_reason?: string | null;
+  voided_at?: string | null;
   lines?: { head: string; gross: number; concession: number; concessions: string[] }[];
 }
 
@@ -68,10 +75,14 @@ export interface Payment {
   amount: number;
   received_on: string;
   reference: string | null;
-  status: "cleared" | "pending" | "bounced" | string;
+  status: "cleared" | "pending" | "bounced" | "refunded" | "cancelled" | string;
   unallocated: number;
   refunded: number;
   payer_name: string | null;
+  cancel_reason?: string | null;
+  /** Someone asked to cancel it and a second person hasn't decided yet. */
+  cancel_pending?: boolean;
+  cancelled_at?: string | null;
 }
 
 export interface Account {
@@ -197,7 +208,7 @@ export function collectPayment(body: { student_id: string; amount: number; metho
   return api.post("/fees/payments", body);
 }
 
-export function listPayments(q: { on?: string; status?: string; start?: string; end?: string; method?: string } = {}): Promise<Payment[]> {
+export function listPayments(q: { on?: string; status?: string; start?: string; end?: string; method?: string; cancel_pending?: boolean } = {}): Promise<Payment[]> {
   return listAll<Payment>("/fees/payments", { school_id: school(), ...q }, Infinity);
 }
 
@@ -207,6 +218,27 @@ export function clearCheque(id: string): Promise<Payment> {
 
 export function bounceCheque(id: string): Promise<Payment> {
   return api.post(`/fees/payments/${id}/bounce`);
+}
+
+/** Cancel a receipt entered by mistake. Where the school asks for two people this only
+ * asks, and the receipt comes back with cancel_pending set. */
+export function cancelReceipt(id: string, reason: string): Promise<Payment> {
+  return api.post(`/fees/payments/${id}/cancel`, { reason });
+}
+
+/** A second person approves or turns down cancelling a receipt. */
+export function decideReceiptCancel(id: string, approve: boolean, note?: string | null): Promise<Payment> {
+  return api.post(`/fees/payments/${id}/cancel/decide`, { approve, note: note || null });
+}
+
+/** Void an invoice. With movePayments, what was paid on it becomes the pupil's credit. */
+export function voidInvoice(id: string, reason: string, movePayments = false): Promise<Invoice> {
+  return api.post(`/fees/invoices/${id}/void`, { reason, move_payments: movePayments });
+}
+
+/** One invoice for one pupil, raised by hand. */
+export function adHocInvoice(body: { student_id: string; year_id: string; head_id: string; amount: number; due_on: string; reason: string; label?: string | null }): Promise<Invoice> {
+  return api.post("/fees/invoices/ad-hoc", { ...body, label: body.label || null });
 }
 
 /** Opens or saves the receipt PDF. */

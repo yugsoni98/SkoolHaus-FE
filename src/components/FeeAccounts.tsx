@@ -16,13 +16,15 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from ".
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "./ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
 import { Label } from "./ui/label";
+import { Checkbox } from "./ui/checkbox";
 import { Textarea } from "./ui/textarea";
 import { toast } from "sonner@2.0.3";
 import {
   refundPayment, listRefunds, matchBankStatement, clearCheque, listReconIssues, runReconcile, resolveReconIssue,
   carryForward, rteClaim, gatewayAccounts, saveGatewayAccount, listMandates, cancelMandate, runAutopay, saveCsv,
-  rupees, toPaise, type Payment, type Refund, type StatementMatch, type ReconIssue, type CarryForward,
-  type GatewayAccount, type Mandate, type AutopayRun,
+  rupees, toPaise, voidInvoice, cancelReceipt, adHocInvoice, type Payment, type Refund, type StatementMatch,
+  type ReconIssue, type CarryForward, type GatewayAccount, type Mandate, type AutopayRun, type Invoice,
+  type FeeHead,
 } from "../lib/api/fees";
 import { listStudents } from "../lib/api/people";
 import { listYears, type Year } from "../lib/api/academic";
@@ -132,6 +134,185 @@ export function RefundDialog({ payment, onClose, onDone }: { payment: Payment | 
             <Button className="flex-1 h-11 bg-red-600 hover:bg-red-700 text-white" disabled={!ok || saving} onClick={submit}>
               Refund {ok ? rupees(paise) : ""}
             </Button>
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+// Voiding an invoice ------------------------------------------------------------------------
+
+/** Void an invoice raised in error. What was paid on it must move to the pupil's credit. */
+export function VoidInvoiceDialog({ invoice, onClose, onDone }: { invoice: Invoice | null; onClose: () => void; onDone: () => void }) {
+  const [reason, setReason] = useState("");
+  const [move, setMove] = useState(false);
+  const [saving, setSaving] = useState(false);
+  useEffect(() => { setReason(""); setMove(false); }, [invoice]);
+  const paid = invoice?.paid || 0;
+  const ok = !!invoice && reason.trim().length >= 3 && (paid === 0 || move);
+  const submit = async () => {
+    if (!invoice || !ok) return;
+    setSaving(true);
+    try {
+      await voidInvoice(invoice.id, reason.trim(), move);
+      toast.success(paid ? `${invoice.number} voided; ${rupees(paid)} kept as credit for other dues` : `${invoice.number} voided`);
+      onDone();
+      onClose();
+    } catch (e) {
+      toast.error(errorMessage(e, "Failed to void the invoice"));
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <Dialog open={!!invoice} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle className="text-xl font-semibold text-gray-900">Void {invoice?.number}</DialogTitle>
+          <DialogDescription>
+            The invoice stays on record marked Voided, and no longer counts in dues, defaulters or the TC check.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="space-y-4 py-2">
+          <div className="p-4 rounded-xl bg-gray-50 space-y-1 text-sm">
+            <div className="flex justify-between"><span className="text-gray-600">{invoice?.label}</span><span className="font-semibold text-gray-900">{rupees(invoice ? invoice.gross - invoice.concession + invoice.late_fee : 0)}</span></div>
+            {paid > 0 && <div className="flex justify-between"><span className="text-gray-600">Paid on it</span><span className="font-semibold text-gray-900">{rupees(paid)}</span></div>}
+          </div>
+          {paid > 0 && (
+            <label className="flex items-start gap-3 p-3 rounded-xl border border-amber-200 bg-amber-50 text-sm text-amber-800 cursor-pointer">
+              <Checkbox className="mt-0.5" checked={move} onCheckedChange={(v) => setMove(v === true)} />
+              <span>Keep the {rupees(paid)} paid on it as the pupil's credit; it pays their other dues. To give it back instead, refund the receipt first.</span>
+            </label>
+          )}
+          <div className="space-y-2">
+            <Label className="text-sm font-medium text-gray-700">Reason *</Label>
+            <Textarea value={reason} onChange={(e) => setReason(e.target.value)} placeholder="For example, billed twice, or wrong class" className="border-gray-200 focus:border-primary" />
+          </div>
+          <div className="flex gap-3 pt-2">
+            <Button variant="outline" className="flex-1 h-11 border-gray-200" onClick={onClose}>Cancel</Button>
+            <Button className="flex-1 h-11 bg-red-600 hover:bg-red-700 text-white" disabled={!ok || saving} onClick={submit}>Void Invoice</Button>
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+// Cancelling a receipt -----------------------------------------------------------------------
+
+/** Cancel a receipt entered by mistake. No money goes out; with two people set, this asks. */
+export function CancelReceiptDialog({ payment, onClose, onDone }: { payment: Payment | null; onClose: () => void; onDone: () => void }) {
+  const [reason, setReason] = useState("");
+  const [saving, setSaving] = useState(false);
+  useEffect(() => { setReason(""); }, [payment]);
+  const ok = !!payment && reason.trim().length >= 3;
+  const submit = async () => {
+    if (!payment || !ok) return;
+    setSaving(true);
+    try {
+      const p = await cancelReceipt(payment.id, reason.trim());
+      toast.success(p.status === "cancelled" ? `Receipt ${p.receipt_number} cancelled` : `Asked to cancel ${p.receipt_number}; someone else approves it`);
+      onDone();
+      onClose();
+    } catch (e) {
+      toast.error(errorMessage(e, "Failed to cancel the receipt"));
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <Dialog open={!!payment} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle className="text-xl font-semibold text-gray-900">Cancel Receipt {payment?.receipt_number}</DialogTitle>
+          <DialogDescription>
+            For a receipt entered by mistake. What it paid becomes due again and no money is paid out; the receipt number stays on record as Cancelled. Where the school asks for it, a second person approves.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="space-y-4 py-2">
+          <div className="p-4 rounded-xl bg-gray-50 flex justify-between text-sm">
+            <span className="text-gray-600">{payment ? `${shortDate(payment.received_on)} · ${label(payment.method)}` : ""}</span>
+            <span className="font-semibold text-gray-900">{rupees(payment?.amount || 0)}</span>
+          </div>
+          <div className="space-y-2">
+            <Label className="text-sm font-medium text-gray-700">Reason *</Label>
+            <Textarea value={reason} onChange={(e) => setReason(e.target.value)} placeholder="For example, entered twice, or entered for the wrong pupil" className="border-gray-200 focus:border-primary" />
+          </div>
+          <div className="flex gap-3 pt-2">
+            <Button variant="outline" className="flex-1 h-11 border-gray-200" onClick={onClose}>Keep Receipt</Button>
+            <Button className="flex-1 h-11 bg-red-600 hover:bg-red-700 text-white" disabled={!ok || saving} onClick={submit}>Cancel Receipt</Button>
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+// Raising an invoice by hand -----------------------------------------------------------------
+
+/** One invoice for one pupil: a late admission fee, a lost book, a trip. */
+export function AdHocInvoiceDialog({ open, studentId, studentName, yearId, heads, onClose, onDone }: {
+  open: boolean; studentId: string | null; studentName: string; yearId: string | null; heads: FeeHead[]; onClose: () => void; onDone: () => void;
+}) {
+  const [form, setForm] = useState({ head_id: "", amount: "", due_on: isoToday(), reason: "", label: "" });
+  const [saving, setSaving] = useState(false);
+  const live = heads.filter((h) => h.active);
+  useEffect(() => { if (open) setForm({ head_id: live[0]?.id || "", amount: "", due_on: isoToday(), reason: "", label: "" }); }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+  const paise = toPaise(form.amount);
+  const ok = !!studentId && !!yearId && !!form.head_id && paise > 0 && !!form.due_on && form.reason.trim().length >= 3;
+  const submit = async () => {
+    if (!ok || !studentId || !yearId) return;
+    setSaving(true);
+    try {
+      const inv = await adHocInvoice({ student_id: studentId, year_id: yearId, head_id: form.head_id, amount: paise, due_on: form.due_on, reason: form.reason.trim(), label: form.label.trim() || null });
+      toast.success(`Invoice ${inv.number} raised for ${rupees(paise)}`);
+      onDone();
+      onClose();
+    } catch (e) {
+      toast.error(errorMessage(e, "Failed to raise the invoice"));
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle className="text-xl font-semibold text-gray-900">Raise an Invoice</DialogTitle>
+          <DialogDescription>{studentName}: one invoice outside the fee structure, with the reason kept on it</DialogDescription>
+        </DialogHeader>
+        <div className="space-y-4 py-2">
+          <div className="grid grid-cols-2 gap-4">
+            <div className="space-y-2">
+              <Label className="text-sm font-medium text-gray-700">Fee Head *</Label>
+              <Select value={form.head_id} onValueChange={(v) => setForm((f) => ({ ...f, head_id: v }))}>
+                <SelectTrigger className="h-11 border-gray-200 focus:border-primary"><SelectValue placeholder="Select head" /></SelectTrigger>
+                <SelectContent>{live.map((h) => <SelectItem key={h.id} value={h.id}>{h.name?.en || h.code}</SelectItem>)}</SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-2">
+              <Label className="text-sm font-medium text-gray-700">Amount (₹) *</Label>
+              <Input value={form.amount} onChange={(e) => setForm((f) => ({ ...f, amount: e.target.value }))} inputMode="decimal" className="h-11 border-gray-200 focus:border-primary font-mono" />
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-4">
+            <div className="space-y-2">
+              <Label className="text-sm font-medium text-gray-700">Due On *</Label>
+              <Input type="date" value={form.due_on} onChange={(e) => setForm((f) => ({ ...f, due_on: e.target.value }))} className="h-11 border-gray-200 focus:border-primary" />
+            </div>
+            <div className="space-y-2">
+              <Label className="text-sm font-medium text-gray-700">Shown As</Label>
+              <Input value={form.label} onChange={(e) => setForm((f) => ({ ...f, label: e.target.value }))} placeholder="e.g., Library book" className="h-11 border-gray-200 focus:border-primary" />
+            </div>
+          </div>
+          <div className="space-y-2">
+            <Label className="text-sm font-medium text-gray-700">Reason *</Label>
+            <Textarea value={form.reason} onChange={(e) => setForm((f) => ({ ...f, reason: e.target.value }))} placeholder="For example, admitted late, admission fee agreed by the principal" className="border-gray-200 focus:border-primary" />
+          </div>
+          <div className="flex gap-3 pt-2">
+            <Button variant="outline" className="flex-1 h-11 border-gray-200" onClick={onClose}>Cancel</Button>
+            <Button className="flex-1 h-11 bg-primary hover:bg-primary/90" disabled={!ok || saving} onClick={submit}>Raise Invoice</Button>
           </div>
         </div>
       </DialogContent>
