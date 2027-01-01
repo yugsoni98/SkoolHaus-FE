@@ -1,5 +1,6 @@
 /** Fees: heads, structures, invoices, payments, concessions and reports. Amounts are in paise. */
 import { api, getSchoolId, listAll } from "./client";
+import { type Accepted, type OnProgress, runInBackground } from "./jobs";
 
 export type HeadKind = "tuition" | "admission" | "development" | "transport" | "exam" | "activity" | "hostel" | "other";
 
@@ -179,8 +180,14 @@ export function approveStructure(id: string, reference: string): Promise<Structu
   return api.post(`/fees/structures/${id}/approve`, { approval_reference: reference });
 }
 
-export function generateInvoices(yearId: string, dryRun: boolean): Promise<{ dry_run: boolean; invoices: number; already_issued: number; amount: number }> {
-  return api.post("/fees/invoices/generate", undefined, { query: { year_id: yearId, dry_run: dryRun } });
+export interface InvoiceRun { dry_run: boolean; invoices: number; already_issued: number; amount: number }
+
+/** Runs in the background (a large school has thousands of invoices); onProgress follows it. */
+export function generateInvoices(yearId: string, dryRun: boolean, onProgress?: OnProgress): Promise<InvoiceRun> {
+  return runInBackground(
+    () => api.post<Accepted<InvoiceRun>>("/fees/invoices/generate", undefined, { query: { year_id: yearId, dry_run: dryRun, background: true } }),
+    onProgress,
+  );
 }
 
 /** Every invoice that matches, page by page, with no cap on how many. */

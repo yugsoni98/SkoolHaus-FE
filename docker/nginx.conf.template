@@ -1,40 +1,75 @@
-# Filled in at start by the nginx image: ${API_UPSTREAM} comes from the environment.
+# Filled in at start by the nginx image from the environment:
+#   API_UPSTREAM        where the API listens (api:8000)
+#   REAL_IP_FROM        a load balancer in front of this server whose X-Forwarded-For is
+#                       believed; 127.0.0.1/32 (the default) means none
+#   CSP_EXTRA_CONNECT   more addresses the app may call, when VITE_API_BASE_URL points
+#                       somewhere else than this server (empty by default)
+#
+# Every header is set here at server level and nowhere inside a location: nginx drops
+# the server's add_header lines in any location that has one of its own.
+
+# HSTS only when the visitor came over HTTPS (here, or at the load balancer in front).
+map "$https:$http_x_forwarded_proto" $skoolhaus_hsts {
+    default "";
+    "~^on:" "max-age=63072000; includeSubDomains";
+    "~:https$" "max-age=63072000; includeSubDomains";
+}
+
+# Built files carry a hash in their names, so they can be kept for a long time; screens
+# are always checked again; the API sets its own.
+map $uri $skoolhaus_cache {
+    default "no-cache";
+    "~^/assets/" "public, max-age=31536000, immutable";
+    "~^/api/" "";
+}
+
 server {
     listen 80;
     server_name _;
     root /usr/share/nginx/html;
     client_max_body_size 12m;
+    server_tokens off;
 
+    # The visitor's own address when a trusted load balancer stands in front.
+    set_real_ip_from ${REAL_IP_FROM};
+    real_ip_header X-Forwarded-For;
+    real_ip_recursive on;
+
+    # What the app really loads: its own files, Google Fonts (Poppins, Roboto Mono),
+    # Razorpay's checkout for online fees, logos as data: or blob: pictures, and
+    # downloads opened from blob: addresses.
+    add_header Content-Security-Policy "default-src 'self'; script-src 'self' https://checkout.razorpay.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https://*.razorpay.com; connect-src 'self' https://*.razorpay.com ${CSP_EXTRA_CONNECT}; frame-src 'self' blob: https://api.razorpay.com https://checkout.razorpay.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'" always;
+    add_header Strict-Transport-Security $skoolhaus_hsts always;
     add_header X-Content-Type-Options nosniff always;
     add_header Referrer-Policy strict-origin-when-cross-origin always;
     add_header X-Frame-Options DENY always;
     add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
+    add_header Cache-Control $skoolhaus_cache always;
 
     location = /healthz { access_log off; return 200 "ok\n"; }
 
     location /api/ {
         proxy_pass http://${API_UPSTREAM};
         proxy_set_header Host $host;
+        # This server is the edge the API trusts: it passes on the one address it saw (the
+        # load balancer's client when REAL_IP_FROM is set), never what the visitor wrote.
         proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-For $remote_addr;
         proxy_set_header X-Forwarded-Proto $scheme;
         proxy_read_timeout 120s;
+        # These headers are set once above; drop the API's copies of the same ones.
+        proxy_hide_header X-Content-Type-Options;
+        proxy_hide_header Referrer-Policy;
+        proxy_hide_header X-Frame-Options;
+        proxy_hide_header Strict-Transport-Security;
     }
 
-    # Built files carry a hash in their names, so they can be kept for a long time.
     location /assets/ {
-        expires 1y;
-        add_header Cache-Control "public, immutable" always;
-        add_header X-Content-Type-Options nosniff always;
         try_files $uri =404;
     }
 
     # Every other path is a screen of the app.
     location / {
-        add_header Cache-Control "no-cache" always;
-        add_header X-Content-Type-Options nosniff always;
-        add_header Referrer-Policy strict-origin-when-cross-origin always;
-        add_header X-Frame-Options DENY always;
         try_files $uri $uri/ /index.html;
     }
 }

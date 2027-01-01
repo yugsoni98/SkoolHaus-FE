@@ -206,7 +206,12 @@ if (WHO === "ops") {
     await settle();
     if (BROKEN.test(text(doc.querySelector("[role=tabpanel]") || doc.body))) note(where, "shows an error");
   }
-  console.log(`[ops] onboarded "${name}", switched a module, paused and reopened it, read the sign-in activity`);
+  where = "ops failed jobs";
+  press([...doc.querySelectorAll("main [role=tab]")].find((t) => text(t) === "Failed jobs"));
+  await until(() => /Jobs that failed every retry/.test(text(doc.body)), 10000, "the failed jobs tab");
+  await until(() => !doc.querySelector("main .animate-pulse"), 10000, "the failed jobs list");
+  if (/Couldn't load failed jobs/.test(text(doc.body))) note(where, "the list didn't load");
+  console.log(`[ops] onboarded "${name}", switched a module, paused and reopened it, read the sign-in activity, opened failed jobs`);
   console.log(problems.length ? `[ops] ${problems.length} problems:\n  - ${problems.join("\n  - ")}` : `[ops] no problems found`);
   process.exit(problems.length ? 1 : 0);
 }

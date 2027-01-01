@@ -143,6 +143,33 @@ export const securityLog = (kind?: string, cursor?: string | null) =>
     limit: "100",
   });
 
+export type FailedJobState = "open" | "retried" | "dismissed" | "all";
+
+export interface FailedJob {
+  id: string;
+  task: string;
+  event: string | null;
+  event_id: string | null;
+  org_id: string | null;
+  org_name: Record<string, string> | null;
+  error: string;
+  failed_at: string;
+  retried_at: string | null;
+  dismissed_at: string | null;
+  handled_by: string | null;
+  note: string | null;
+  state: "open" | "retried" | "dismissed";
+  can_retry: boolean;
+}
+
+/** Background jobs that failed every retry, newest first, with how many are still open. */
+export const failedJobs = (state: FailedJobState = "open") =>
+  call<{ items: FailedJob[]; open: number }>("GET", "/failed-jobs", undefined, { state });
+export const retryFailedJob = (id: string, note?: string) =>
+  call<{ id: string; state: string }>("POST", `/failed-jobs/${id}/retry`, { note: note || null });
+export const dismissFailedJob = (id: string, note: string) =>
+  call<{ id: string; state: string }>("POST", `/failed-jobs/${id}/dismiss`, { note });
+
 /** Every switchable module the product has, for the onboarding form. */
 export async function switchableModules(): Promise<{ key: string; name: Record<string, string> }[]> {
   const res = await fetch(`${apiRoot()}/system/modules`, { credentials: "omit" });

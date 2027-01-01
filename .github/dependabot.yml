@@ -1,0 +1,17 @@
+# Weekly update pull requests for the web app's packages, the CI actions and the Docker
+# base images. Security updates come as soon as an advisory is out, whatever the schedule.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: "/"
+    schedule: { interval: weekly, day: monday, time: "04:30", timezone: Asia/Kolkata }
+    open-pull-requests-limit: 10
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule: { interval: weekly, day: monday, time: "04:30", timezone: Asia/Kolkata }
+  - package-ecosystem: docker
+    directory: "/"
+    schedule: { interval: weekly, day: monday, time: "04:30", timezone: Asia/Kolkata }

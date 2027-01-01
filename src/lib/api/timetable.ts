@@ -1,5 +1,6 @@
 /** Bell schedules, timetables, teaching load and substitutions. */
 import { api, getSchoolId } from "./client";
+import { type Accepted, type OnProgress, runInBackground } from "./jobs";
 
 export interface BellPeriod {
   n?: number;
@@ -123,8 +124,11 @@ export function deleteSlot(id: string, body: { section_id: string; day: number; 
   return api.del(`/timetable/timetables/${id}/slots`, { body });
 }
 
-export function generate(id: string): Promise<{ lessons: number; placed: number; unplaced: number; notes: { section: string; subject: string; reason: string }[] }> {
-  return api.post(`/timetable/timetables/${id}/generate`);
+export interface GenerateResult { lessons: number; placed: number; unplaced: number; notes: { section: string; subject: string; reason: string }[] }
+
+/** The solver runs in the background; onProgress follows it. */
+export function generate(id: string, onProgress?: OnProgress): Promise<GenerateResult> {
+  return runInBackground(() => api.post<Accepted<GenerateResult>>(`/timetable/timetables/${id}/generate`, undefined, { query: { background: true } }), onProgress);
 }
 
 export function publish(id: string): Promise<{ id: string; status: string }> {
