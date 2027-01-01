@@ -149,7 +149,7 @@ export function UdiseCard({ yearId }: { yearId: string }) {
     setBusy(true);
     try {
       const r = await udiseExport(yearId);
-      window.open(apiOrigin() + r.url, "_blank");
+      toast.success(`${r.rows} students in the file`);
     } catch (e) {
       toast.error(errorMessage(e, "Couldn't make the UDISE+ file"));
     } finally {

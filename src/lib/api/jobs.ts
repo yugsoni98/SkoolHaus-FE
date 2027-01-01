@@ -1,6 +1,7 @@
 /**
  * Background jobs (/api/v1/jobs). Heavy work, such as an invoice run, the timetable
- * solver or working out results, is queued by the API and done by the worker; the screen
+ * solver, working out or publishing results, an import, or an export file, is queued by
+ * the API and done by the worker; the screen
  * that started it follows the job here until it is done. Only the person who started a
  * job can see it.
  */
@@ -14,7 +15,7 @@ export interface Job<R = unknown> {
   status: JobStatus;
   progress: number;
   result: R | null;
-  error: { code: string; message: string } | null;
+  error: { code: string; message: string; details?: Record<string, unknown> } | null;
   file_url: string | null;
   created_at: string | null;
   started_at: string | null;
@@ -37,22 +38,22 @@ const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
 /**
  * Start work in the background and wait for it: polls every second at first, then
  * every three, and gives up if nothing has picked it up in three minutes (the worker
- * isn't running) or it isn't done in thirty.
+ * isn't running) or it isn't done in thirty. Answers the finished job.
  */
-export async function runInBackground<R>(
+export async function followJob<R>(
   start: () => Promise<Accepted<R>>,
   onProgress?: OnProgress,
   opts: { queuedLimitMs?: number; totalLimitMs?: number } = {},
-): Promise<R> {
+): Promise<Job<R>> {
   const { queuedLimitMs = 3 * 60_000, totalLimitMs = 30 * 60_000 } = opts;
   const began = Date.now();
   let job = (await start()).job;
   let wait = 1000;
   for (;;) {
     onProgress?.(job.progress, job.status);
-    if (job.status === "done") return job.result as R;
+    if (job.status === "done") return job;
     if (job.status === "failed") {
-      throw new ApiError(422, { code: job.error?.code || "job.failed", message: job.error?.message || "This didn't finish. Please try again." });
+      throw new ApiError(422, { code: job.error?.code || "job.failed", message: job.error?.message || "This didn't finish. Please try again.", details: job.error?.details || {} });
     }
     const waited = Date.now() - began;
     if (job.status === "queued" && waited > queuedLimitMs) {
@@ -65,4 +66,57 @@ export async function runInBackground<R>(
     wait = Math.min(wait + 500, 3000);
     job = await getJob<R>(job.id);
   }
+}
+
+/** Start work in the background, wait for it and answer its result. */
+export async function runInBackground<R>(
+  start: () => Promise<Accepted<R>>,
+  onProgress?: OnProgress,
+  opts: { queuedLimitMs?: number; totalLimitMs?: number } = {},
+): Promise<R> {
+  return (await followJob(start, onProgress, opts)).result as R;
+}
+
+/** What a job that makes a file says about it, beside its own figures. */
+export interface FileResult { file_name?: string; file_size?: number; rows?: number }
+
+/** The file a finished job made, from the starter's own short-lived link. */
+export async function jobFile(job: Job): Promise<{ blob: Blob; name: string | null }> {
+  if (!job.file_url) throw new ApiError(404, { code: "file.not_found", message: "This file is no longer available. Please make it again." });
+  const path = job.file_url.replace(/^\/api\/v1/, "");
+  const res = await api.get<Response>(path, undefined, { raw: true });
+  const cd = res.headers.get("content-disposition") || "";
+  const name = /filename="([^"]+)"/.exec(cd)?.[1] || (job.result as FileResult | null)?.file_name || null;
+  return { blob: await res.blob(), name };
+}
+
+/** Make a file in the background and hand it back with the job's figures. */
+export async function fileInBackground<R extends FileResult>(
+  start: () => Promise<Accepted<R>>,
+  onProgress?: OnProgress,
+): Promise<{ blob: Blob; name: string | null; result: R; job: Job<R> }> {
+  const job = await followJob(start, onProgress);
+  const { blob, name } = await jobFile(job);
+  return { blob, name, result: job.result as R, job };
+}
+
+/** Save a file to the person's computer under the given name. */
+export function saveBlob(blob: Blob, name: string): void {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
+/** Make a file in the background and save it, keeping the name the server gives. */
+export async function downloadInBackground<R extends FileResult>(
+  start: () => Promise<Accepted<R>>,
+  fallback: string,
+  onProgress?: OnProgress,
+): Promise<R> {
+  const { blob, name, result } = await fileInBackground(start, onProgress);
+  saveBlob(blob, name || fallback);
+  return result;
 }

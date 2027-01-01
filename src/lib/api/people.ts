@@ -1,5 +1,6 @@
 /** Students, guardians, staff and enrolments. */
 import { ApiError, api, getSchoolId } from "./client";
+import { type Accepted, type OnProgress, downloadInBackground, runInBackground } from "./jobs";
 
 export interface StudentRow {
   id: string;
@@ -217,13 +218,16 @@ export interface ImportResult {
 }
 
 /** Checks an Excel (.xlsx) or CSV file of students, then saves it when every row is fine
- * (all rows or none). */
-export function importStudents(yearId: string, file: string | Blob, checkOnly: boolean): Promise<ImportResult> {
+ * (all rows or none). Runs in the background, since a whole school's file is large. */
+export function importStudents(yearId: string, file: string | Blob, checkOnly: boolean, onProgress?: OnProgress): Promise<ImportResult> {
   const isText = typeof file === "string";
-  return api.post<ImportResult>("/people/import", file, {
-    query: { year_id: yearId, check_only: checkOnly },
-    headers: { "Content-Type": isText ? "text/csv" : (file as Blob).type || "application/octet-stream" },
-  });
+  return runInBackground(
+    () => api.post<Accepted<ImportResult>>("/people/import", file, {
+      query: { year_id: yearId, check_only: checkOnly, background: true },
+      headers: { "Content-Type": isText ? "text/csv" : (file as Blob).type || "application/octet-stream" },
+    }),
+    onProgress,
+  );
 }
 
 export type SheetFormat = "xlsx" | "csv";
@@ -250,9 +254,13 @@ export function downloadImportTemplate(format: SheetFormat): Promise<void> {
   return downloadFrom("/people/import/template", { format }, `students-import-template.${format}`);
 }
 
-/** A year's students (or one section's) in the import's columns. */
-export function exportStudents(yearId: string, format: SheetFormat, sectionId?: string): Promise<void> {
-  return downloadFrom("/people/exports/students", { year_id: yearId, format, ...(sectionId ? { section_id: sectionId } : {}) }, `students.${format}`);
+/** A year's students (or one section's) in the import's columns, made in the background. */
+export async function exportStudents(yearId: string, format: SheetFormat, sectionId?: string, onProgress?: OnProgress): Promise<void> {
+  await downloadInBackground(
+    () => api.get<Accepted<{ rows: number }>>("/people/exports/students", { year_id: yearId, format, background: true, ...(sectionId ? { section_id: sectionId } : {}) }),
+    `students.${format}`,
+    onProgress,
+  );
 }
 
 // Leaving and transfer certificates -----------------------------------------------------------

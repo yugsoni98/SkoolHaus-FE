@@ -77,7 +77,6 @@ function UdiseTab({ year }: { year: Year }) {
     setBusy(true);
     try {
       const r = await udiseFile(year.id, aadhaar);
-      window.open(apiOrigin() + r.url, "_blank");
       toast.success(`${r.rows} students in the file`);
     } catch (e) {
       toast.error(errorMessage(e, "Couldn't make the UDISE+ file"));

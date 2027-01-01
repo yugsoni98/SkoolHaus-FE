@@ -1,5 +1,6 @@
 /** Notices, message templates, the delivery log and a person's own inbox. */
 import { api, getSchoolId } from "./client";
+import { type Accepted, type OnProgress, runInBackground } from "./jobs";
 
 /** "results" is the notice SkoolHaus makes itself when exam results are published. */
 export type Audience = "school" | "classes" | "sections" | "staff" | "results";
@@ -115,8 +116,12 @@ export function updateNotice(id: string, body: { title?: Record<string, string>;
   return api.patch(`/comms/notices/${id}`, body);
 }
 
-export function publishNotice(id: string): Promise<Notice> {
-  return api.post(`/comms/notices/${id}/publish`);
+/** Publishes in the background: reaching a whole school takes a while. */
+export function publishNotice(id: string, onProgress?: OnProgress): Promise<Notice> {
+  return runInBackground(
+    () => api.post<Accepted<Notice>>(`/comms/notices/${id}/publish`, undefined, { query: { background: true } }),
+    onProgress,
+  );
 }
 
 export function noticeReceipts(id: string): Promise<Receipts> {

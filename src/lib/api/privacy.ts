@@ -1,6 +1,7 @@
 /** Compliance: the APAAR checklist and IDs, consents, the UDISE+ file and families' data
  * requests. */
 import { api, getSchoolId } from "./client";
+import { type Accepted, type OnProgress, downloadInBackground, runInBackground } from "./jobs";
 import { downloadFrom, type SheetFormat } from "./people";
 
 const ME: { school: false } = { school: false };
@@ -60,21 +61,34 @@ export function downloadConsents(yearId: string, format: SheetFormat): Promise<v
   return downloadFrom("/people/consents", { year_id: yearId, format }, `consents.${format}`);
 }
 
-export function downloadApaar(yearId: string, format: SheetFormat): Promise<void> {
-  return downloadFrom("/people/exports/apaar", { year_id: yearId, format }, `apaar.${format}`);
+/** The APAAR checklist, made in the background for a large school. */
+export async function downloadApaar(yearId: string, format: SheetFormat, onProgress?: OnProgress): Promise<void> {
+  await downloadInBackground(
+    () => api.get<Accepted<{ rows: number }>>("/people/exports/apaar", { year_id: yearId, format, background: true }),
+    `apaar.${format}`,
+    onProgress,
+  );
 }
 
 export interface ApaarImport { rows: number; problems: { row: number; problem: string }[]; saved: boolean }
 
-export function importApaar(file: Blob, checkOnly: boolean): Promise<ApaarImport> {
-  return api.post("/people/imports/apaar", file, {
-    query: { school_id: school(), check_only: checkOnly },
-    headers: { "Content-Type": file.type || "application/octet-stream" },
-  });
+export function importApaar(file: Blob, checkOnly: boolean, onProgress?: OnProgress): Promise<ApaarImport> {
+  return runInBackground(
+    () => api.post<Accepted<ApaarImport>>("/people/imports/apaar", file, {
+      query: { school_id: school(), check_only: checkOnly, background: true },
+      headers: { "Content-Type": file.type || "application/octet-stream" },
+    }),
+    onProgress,
+  );
 }
 
-export function udiseFile(yearId: string, includeAadhaar: boolean): Promise<{ rows: number; url: string; expires_in: number }> {
-  return api.post("/people/exports/udise", undefined, { query: { year_id: yearId, include_aadhaar: includeAadhaar } });
+/** The UDISE+ students file, made in the background and saved to this computer. */
+export function udiseFile(yearId: string, includeAadhaar: boolean, onProgress?: OnProgress): Promise<{ rows: number }> {
+  return downloadInBackground(
+    () => api.post<Accepted<{ rows: number }>>("/people/exports/udise", undefined, { query: { year_id: yearId, include_aadhaar: includeAadhaar, background: true } }),
+    "udise-students.csv",
+    onProgress,
+  );
 }
 
 export type RequestKind = "copy" | "correction" | "erasure";

@@ -1,6 +1,6 @@
 /** Assessment plans, marks sheets, results, report cards and the progress card. */
 import { api } from "./client";
-import { type Accepted, type OnProgress, runInBackground } from "./jobs";
+import { type Accepted, type OnProgress, downloadInBackground, runInBackground } from "./jobs";
 
 export type ComponentKind = "theory" | "practical" | "internal";
 
@@ -212,8 +212,11 @@ export function setRemark(planId: string, studentId: string, remark: string | nu
 
 /** Every section at once (refused, with what's missing, unless all are ready), or only
  * the sections given, the rest later. */
-export function publishResults(planId: string, sectionIds?: string[]): Promise<{ published: number }> {
-  return api.post(`/exams/plans/${planId}/publish`, sectionIds && sectionIds.length ? { section_ids: sectionIds } : undefined);
+export function publishResults(planId: string, sectionIds?: string[], onProgress?: OnProgress): Promise<{ published: number }> {
+  return runInBackground(
+    () => api.post<Accepted<{ published: number }>>(`/exams/plans/${planId}/publish`, sectionIds && sectionIds.length ? { section_ids: sectionIds } : undefined, { query: { background: true } }),
+    onProgress,
+  );
 }
 
 /** Takes published results back from families, so marks can be corrected. */
@@ -235,9 +238,21 @@ export async function downloadReportCard(planId: string, studentId: string, name
   save(await res.blob(), `report-card-${name.replace(/\s+/g, "-").toLowerCase()}.pdf`);
 }
 
-export async function downloadBoardExport(planId: string, board: "cbse" | "cisce" | "state", format: "csv" | "xlsx" = "csv"): Promise<void> {
-  const res = await api.get<Response>(`/exams/plans/${planId}/export`, { board, format }, { raw: true });
-  save(await res.blob(), `marks-${board}.${format}`);
+export async function downloadBoardExport(planId: string, board: "cbse" | "cisce" | "state", format: "csv" | "xlsx" = "csv", onProgress?: OnProgress): Promise<void> {
+  await downloadInBackground(
+    () => api.get<Accepted<{ rows: number }>>(`/exams/plans/${planId}/export`, { board, format, background: true }),
+    `marks-${board}.${format}`,
+    onProgress,
+  );
+}
+
+/** Every report card of one section in one zip, a PDF per pupil, made in the background. */
+export async function downloadSectionReportCards(planId: string, sectionId: string, onProgress?: OnProgress): Promise<{ cards: number; file_name?: string }> {
+  return downloadInBackground(
+    () => api.post<Accepted<{ cards: number; file_name?: string }>>(`/exams/plans/${planId}/report-cards`, undefined, { query: { section_id: sectionId, background: true } }),
+    "report-cards.zip",
+    onProgress,
+  );
 }
 
 // Grade scales ------------------------------------------------------------------------------
