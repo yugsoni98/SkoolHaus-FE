@@ -28,7 +28,8 @@ import {
   Sun,
   Home,
   Wallet,
-  Award
+  Award,
+  History
 } from "lucide-react";
 import { Button } from "./ui/button";
 import { PoweredBy, SchoolBadge, useSchoolBrand } from "./brand/SchoolBrand";
@@ -104,6 +105,7 @@ export default function ModernSidebar({
     { id: "messages", label: "Messages", icon: MessageSquare },
     { id: "inbox", label: "Notices", icon: Bell },
     { id: "compliance", label: "Compliance", icon: ShieldCheck },
+    { id: "audit", label: "Audit Log", icon: History },
     { id: "library", label: "Library", icon: BookOpen },
     { id: "settings", label: "Settings", icon: Settings }
   ];

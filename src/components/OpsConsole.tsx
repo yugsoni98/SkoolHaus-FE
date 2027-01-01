@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { motion } from "motion/react";
-import { Building2, History, Lock, LogOut, Mail, Plus, RefreshCw, Search, ShieldCheck, Trash2, User } from "lucide-react";
+import { Activity, Building2, History, Lock, LogOut, Mail, Plus, RefreshCw, Search, ShieldCheck, Trash2, User } from "lucide-react";
 import { Toaster, toast } from "sonner";
 import { Card, CardContent, CardHeader, CardTitle } from "./ui/card";
 import { Button } from "./ui/button";
@@ -27,11 +27,13 @@ import {
   opsSignOut,
   opsSignedIn,
   resendOwnerInvite,
+  securityLog,
   setSchoolModule,
   switchableModules,
   tenantDetail,
   type Operator,
   type OpsEvent,
+  type SecurityEvent,
   type Tenant,
   type TenantDetail,
   type TenantStatus,
@@ -60,7 +62,99 @@ const ACTION: Record<string, string> = {
   "platform.module.enabled": "Switched a module on",
   "platform.module.disabled": "Switched a module off",
   "identity.owner.invite_resent": "Sent the owner's invite again",
+  "platform.security_log.viewed": "Read the sign-in activity",
 };
+
+const KIND: Record<string, string> = {
+  sign_in_failed: "Failed sign-in, unknown person",
+  operator_signed_in: "Team member signed in",
+  operator_sign_in_failed: "Team sign-in failed",
+  operator_sign_in_refused_ip: "Team sign-in from outside the support network",
+};
+
+/** Sign-in activity that belongs to no school, newest first, a page at a time. */
+function SecurityActivity() {
+  const [kind, setKind] = useState("");
+  const [rows, setRows] = useState<SecurityEvent[] | null>(null);
+  const [next, setNext] = useState<string | null>(null);
+  const [trail, setTrail] = useState<(string | null)[]>([]);
+  const [cursor, setCursor] = useState<string | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    setRows(null);
+    setError("");
+    securityLog(kind, cursor)
+      .then((r) => {
+        setRows(r.items);
+        setNext(r.next_cursor);
+      })
+      .catch((err) => {
+        setRows([]);
+        setError(errorMessage(err, "Couldn't load sign-in activity."));
+      });
+  }, [kind, cursor]);
+  return (
+    <Card className={card}>
+      <CardHeader className="space-y-3">
+        <div className="flex items-center justify-between gap-3">
+          <CardTitle>Sign-in activity outside the schools</CardTitle>
+          <select
+            aria-label="Kind"
+            className="h-11 rounded-xl border-2 border-gray-200 bg-white/80 px-3 text-sm"
+            value={kind}
+            onChange={(e) => {
+              setTrail([]);
+              setCursor(null);
+              setKind(e.target.value);
+            }}
+          >
+            <option value="">Everything</option>
+            <option value="sign_in_failed">Failed sign-ins, unknown people</option>
+            <option value="operator_">The team's sign-ins</option>
+          </select>
+        </div>
+        <p className="text-xs text-gray-500">People show as a fingerprint of the phone or email they typed, never the value. Reading this is recorded in the activity log.</p>
+      </CardHeader>
+      <CardContent className="space-y-2">
+        {error && <p className="text-sm text-red-600 text-center py-6">{error}</p>}
+        {rows === null && <div className="h-40 rounded-2xl bg-gray-100/70 animate-pulse" />}
+        {rows?.length === 0 && !error && <p className="text-sm text-gray-500 text-center py-10">Nothing yet.</p>}
+        {rows?.map((e) => (
+          <div key={e.id} className="text-sm grid grid-cols-12 gap-2 border-b border-gray-100 pb-2">
+            <span className="col-span-3 text-gray-500 text-xs">{when(e.at)}</span>
+            <span className="col-span-4 text-gray-900">{KIND[e.kind] || e.kind}{e.detail?.locked === true ? " (locked)" : ""}</span>
+            <span className="col-span-2 text-gray-700 text-xs">{e.ip || "—"}</span>
+            <span className="col-span-3 text-gray-400 text-xs font-mono truncate" title={e.subject_hash || ""}>{e.subject_hash ? e.subject_hash.slice(0, 12) : "—"}</span>
+          </div>
+        ))}
+        <div className="flex justify-end gap-2 pt-2">
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={!trail.length}
+            onClick={() => {
+              setCursor(trail[trail.length - 1] ?? null);
+              setTrail(trail.slice(0, -1));
+            }}
+          >
+            Newer
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={!next}
+            onClick={() => {
+              setTrail([...trail, cursor]);
+              setCursor(next);
+            }}
+          >
+            Older
+          </Button>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
 
 /** The SkoolHaus team's own sign-in. School accounts can't sign in here. */
 function OpsSignIn({ onDone }: { onDone: () => void }) {
@@ -550,6 +644,10 @@ function Console({ me, onSignOut }: { me: Operator; onSignOut: () => void }) {
               <History className="w-4 h-4 mr-2" />
               Activity log
             </TabsTrigger>
+            <TabsTrigger value="security">
+              <Activity className="w-4 h-4 mr-2" />
+              Sign-in activity
+            </TabsTrigger>
           </TabsList>
           <TabsContent value="orgs">
             <div className="grid grid-cols-1 xl:grid-cols-5 gap-6">
@@ -651,6 +749,9 @@ function Console({ me, onSignOut }: { me: Operator; onSignOut: () => void }) {
                 ))}
               </CardContent>
             </Card>
+          </TabsContent>
+          <TabsContent value="security">
+            <SecurityActivity />
           </TabsContent>
         </Tabs>
       </main>

@@ -123,6 +123,26 @@ export const resendOwnerInvite = (orgId: string, accountId: string) =>
 export const opsEvents = async (orgId?: string) =>
   (await call<{ items: OpsEvent[] }>("GET", "/events", undefined, { org_id: orgId, limit: "100" })).items;
 
+/** A sign-in event that belongs to no school: a failed sign-in for someone unknown, or the
+ * team's own sign-ins. People show only as keyed hashes. */
+export interface SecurityEvent {
+  id: string;
+  at: string;
+  kind: string;
+  subject_hash: string | null;
+  ip: string | null;
+  user_agent: string | null;
+  request_id: string | null;
+  detail: Record<string, unknown>;
+}
+
+export const securityLog = (kind?: string, cursor?: string | null) =>
+  call<{ items: SecurityEvent[]; next_cursor: string | null }>("GET", "/security-log", undefined, {
+    kind: kind || undefined,
+    cursor: cursor || undefined,
+    limit: "100",
+  });
+
 /** Every switchable module the product has, for the onboarding form. */
 export async function switchableModules(): Promise<{ key: string; name: Record<string, string> }[]> {
   const res = await fetch(`${apiRoot()}/system/modules`, { credentials: "omit" });
