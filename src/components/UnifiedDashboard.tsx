@@ -21,6 +21,7 @@ import AuditLog from "./AuditLog";
 import NoticeInbox from "./NoticeInbox";
 import TimetableManagement from "./TimetableManagement";
 import ExamManagement from "./ExamManagement";
+import SettingsManagement from "./SettingsManagement";
 import StaffDashboard from "./StaffDashboard";
 import LoadingScreen from "./LoadingScreen";
 import FamilyPortal, { type FamilyTab } from "./FamilyPortal";
@@ -285,6 +286,8 @@ export default function UnifiedDashboard({ currentUser, onLogout, permissions, d
             <TimetableManagement sub_modules={getModulePermissions("timetable")} />
           ) : activeModule === "exams" ? (
             <ExamManagement sub_modules={getModulePermissions("exams")} />
+          ) : activeModule === "settings" ? (
+            <SettingsManagement session={currentUser.session} />
           ) : (
             // Placeholder for other modules
             <div className="p-6 lg:p-8">

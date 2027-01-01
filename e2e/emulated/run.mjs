@@ -361,6 +361,60 @@ if (labels.includes("Audit Log")) {
     opened++;
   }
 }
+// Settings: change one number, save, then put it back as it was
+if (labels.includes("Settings")) {
+  where = "Settings > save";
+  press([...doc.querySelectorAll("aside nav button")].find((b) => text(b) === "Settings"));
+  await settle();
+  const form = await until(() => doc.querySelector("main [data-testid^='settings-']:not([data-testid='settings-save'])"), 10000, "a settings tab").catch(() => null);
+  const saveBtn = () => doc.querySelector("main [data-testid=settings-save]");
+  if (!form) note(where, "the Settings screen shows no settings");
+  else if (!saveBtn()) {
+    if (WHO === "owner") note(where, "the owner can't save settings");
+  } else {
+    const row = [...form.querySelectorAll("[data-setting]")].find((r) => { const i = r.querySelector("input[type=number]"); return i && !i.disabled && i.value !== ""; });
+    if (!row) note(where, "no number setting to change");
+    else {
+      const name = row.dataset.setting;
+      const box = () => doc.querySelector(`main [data-setting='${name}'] input[type=number]`);
+      const badge = () => text(doc.querySelector(`main [data-setting='${name}'] .text-xs`) || doc.body);
+      const old = box().value;
+      const wasOwn = /Set for this school|Set for the organisation/.test(badge());
+      const max = box().max === "" ? Infinity : Number(box().max);
+      const next = String(Number(old) + (Number(old) + 1 > max ? -1 : 1));
+      const saveAndWait = async (what) => {
+        press(await until(() => { const b = saveBtn(); return b && !b.disabled && b; }, 5000, `the save button (${what})`));
+        await until(() => doc.querySelector("main [data-testid=settings-saved]") || doc.querySelector("main [role=alert]"), 10000, `the save to finish (${what})`);
+        await settle();
+        const err = doc.querySelector("main [role=alert]");
+        if (err) note(where, `saving ${name} (${what}) failed: ${text(err)}`);
+        return !err;
+      };
+      type(box(), next);
+      if (await saveAndWait("change")) {
+        if (box().value !== next) note(where, `${name} shows ${box().value} after saving ${next}`);
+        if (!/Set for this school|Set for the organisation/.test(badge())) note(where, `${name} isn't shown as set after saving`);
+        // Put it back: clear it if it wasn't set here before, else type the old value
+        if (wasOwn) type(box(), old);
+        else press([...doc.querySelectorAll(`main [data-setting='${name}'] button`)].find((b) => /organisation's value|default/.test(text(b))));
+        if (await saveAndWait("put back") && box().value !== old) note(where, `${name} shows ${box().value} after putting back ${old}`);
+        console.log(`[${WHO}] settings: changed ${name} from ${old} to ${next}, saved, and put it back`);
+        // A value out of range is shown under its own box and not saved
+        if (max !== Infinity) {
+          type(box(), String(max + 1));
+          press(await until(() => { const b = saveBtn(); return b && !b.disabled && b; }, 5000, "the save button (too big)"));
+          await settle();
+          const err = doc.querySelector(`main [data-setting='${name}'] [data-testid=setting-error]`);
+          if (!err) note(where, `${name} above its largest value shows no error under it`);
+          press([...doc.querySelectorAll("main button")].find((b) => text(b) === "Discard"));
+          await settle();
+          if (box().value !== old) note(where, `Discard didn't bring ${name} back to ${old}`);
+        }
+      }
+      opened++;
+    }
+  }
+}
 console.log(`[${WHO}] opened ${opened} screens and tabs`);
 console.log(problems.length ? `[${WHO}] ${problems.length} problems:\n  - ${problems.join("\n  - ")}` : `[${WHO}] no problems found`);
 console.error = origError;
