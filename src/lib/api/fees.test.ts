@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fromIndianDate, lakhs, parseCsv, rupees, rupeesInput, schoolToday, toPaise } from "./fees";
+import { fromIndianDate, lakhs, parseCsv, paymentKey, rupees, rupeesInput, schoolToday, toPaise } from "./fees";
 
 describe("money on screen", () => {
   it("shows whole rupees plainly and keeps paise when there are some", () => {
@@ -54,5 +54,14 @@ describe("CSV from the server", () => {
       ["Sharma, Aarav", 'said "hi"'],
       ["Verma", ""],
     ]);
+  });
+});
+
+describe("a payment form's key", () => {
+  it("is new for each form and fits what the server takes", () => {
+    const a = paymentKey();
+    const b = paymentKey();
+    expect(a).not.toBe(b);
+    for (const k of [a, b]) expect(k).toMatch(/^[A-Za-z0-9._:-]{8,100}$/);
   });
 });

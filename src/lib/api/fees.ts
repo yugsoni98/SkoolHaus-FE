@@ -236,8 +236,16 @@ export function studentAccount(studentId: string): Promise<Account> {
   return api.get(`/fees/students/${studentId}/account`);
 }
 
-export function collectPayment(body: { student_id: string; amount: number; method: "cash" | "cheque" | "upi" | "card"; reference?: string | null; payer_name?: string | null; received_on?: string | null; whole_family?: boolean }): Promise<Payment> {
-  return api.post("/fees/payments", body);
+/** A fresh key for one payment form: every Save of that form sends it, so a double press or
+ * a retry after a dropped connection gets the first receipt back instead of a second one. */
+export function paymentKey(): string {
+  const c = globalThis.crypto;
+  if (c && typeof c.randomUUID === "function") return `pay-${c.randomUUID()}`;
+  return `pay-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+}
+
+export function collectPayment(body: { student_id: string; amount: number; method: "cash" | "cheque" | "upi" | "card"; reference?: string | null; payer_name?: string | null; received_on?: string | null; whole_family?: boolean }, key?: string): Promise<Payment> {
+  return api.post("/fees/payments", body, key ? { headers: { "Idempotency-Key": key } } : {});
 }
 
 export function listPayments(q: { on?: string; status?: string; start?: string; end?: string; method?: string; cancel_pending?: boolean } = {}): Promise<Payment[]> {

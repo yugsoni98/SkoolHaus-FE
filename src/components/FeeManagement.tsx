@@ -18,7 +18,7 @@ import { Label } from "./ui/label";
 import { toast } from "sonner@2.0.3";
 import {
   listHeads, createHead, listStructures, createStructure, updateStructure, approveStructure, generateInvoices,
-  studentAccount, collectPayment, listPayments, clearCheque, bounceCheque, downloadReceipt, listConcessions,
+  studentAccount, collectPayment, paymentKey, listPayments, clearCheque, bounceCheque, downloadReceipt, listConcessions,
   decideReceiptCancel, rupeesInput, schoolToday, feeRules, saveFeeRule, type FeeRules,
   createConcession, listStudentConcessions, requestConcession, decideConcession, report, saveCsv, rupees, lakhs,
   toPaise, type FeeHead, type HeadKind, type Structure, type Account, type Payment, type Concession,
@@ -26,7 +26,7 @@ import {
 } from "../lib/api/fees";
 import { listStudents, type StudentRow } from "../lib/api/people";
 import { activeYear, listClasses, text, type SchoolClass, type Year } from "../lib/api/academic";
-import { errorMessage } from "../lib/api/client";
+import { ApiError, errorMessage } from "../lib/api/client";
 import { canDo } from "../lib/api/session";
 import {
   RefundDialog, RefundsPanel, BankPanel, YearEndPanel, OnlinePanel, VoidInvoiceDialog, CancelReceiptDialog,
@@ -152,7 +152,7 @@ export default function FeeManagement({ sub_modules = [] }: FeeManagementProps) 
   const [today, setToday] = useState<Payment[]>([]);
   const [pendingCheques, setPendingCheques] = useState<Payment[]>([]);
   const [payOpen, setPayOpen] = useState(false);
-  const [pay, setPay] = useState({ amount: "", method: "cash", reference: "", payer: "", on: isoToday() });
+  const [pay, setPay] = useState({ amount: "", method: "cash", reference: "", payer: "", on: isoToday(), key: paymentKey() });
 
   // Dues
   const [dues, setDues] = useState<{ header: string[]; rows: string[][]; csv: string } | null>(null);
@@ -293,7 +293,7 @@ export default function FeeManagement({ sub_modules = [] }: FeeManagementProps) 
 
   const openPay = () => {
     const next = account?.invoices.filter((i) => i.due > 0).sort((a, b) => a.due_on.localeCompare(b.due_on))[0];
-    setPay({ amount: next ? rupeesInput(next.due) : "", method: "cash", reference: "", payer: "", on: isoToday() });
+    setPay({ amount: next ? rupeesInput(next.due) : "", method: "cash", reference: "", payer: "", on: isoToday(), key: paymentKey() });
     setPayOpen(true);
   };
 
@@ -311,7 +311,7 @@ export default function FeeManagement({ sub_modules = [] }: FeeManagementProps) 
         reference: pay.reference.trim() || null,
         payer_name: pay.payer.trim() || null,
         received_on: pay.on || null,
-      });
+      }, pay.key);
       toast.success(p.status === "pending" ? `Cheque recorded as ${p.receipt_number}; it counts once it clears` : `${rupees(p.amount)} received, receipt ${p.receipt_number}`);
       setPayOpen(false);
       void loadAccount(student);
@@ -319,6 +319,10 @@ export default function FeeManagement({ sub_modules = [] }: FeeManagementProps) 
       if (p.status !== "pending") void downloadReceipt(p).catch(() => undefined);
     } catch (e) {
       toast.error(errorMessage(e, "Payment not saved"));
+      // Refused (4xx), so nothing was saved: a corrected form is a new payment. With no answer
+      // or a server error the payment may have been saved, so the key stays and Save again
+      // gets that receipt back instead of making a second one.
+      if (e instanceof ApiError && e.status < 500) setPay((p) => ({ ...p, key: paymentKey() }));
     } finally {
       setSaving(false);
     }
