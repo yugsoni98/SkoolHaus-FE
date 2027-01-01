@@ -1,5 +1,8 @@
 /** Attendance: the daily register, leave, shortage and staff days. */
 import { api, getSchoolId } from "./client";
+import * as queue from "./offlineQueue";
+import type { KeyStore, QueuedSheet, ReviewSheet, SyncResult } from "./offlineQueue";
+import { signedInAccount } from "./session";
 
 /** P present, A absent, L late, H half day, LV on leave, OD on duty. */
 export type Mark = "P" | "A" | "L" | "H" | "LV" | "OD";
@@ -49,6 +52,21 @@ export interface StaffDay {
   last_out: string | null;
   source: string | null;
   note: string | null;
+  /** What needs a look: missing_out, late, leave_clash (leave on a day they were present),
+   * clock (punches a machine's wrong clock made, kept but not counted). */
+  flags?: string[];
+  late_minutes?: number | null;
+  punches?: number;
+  ignored_punches?: number;
+}
+
+/** The school's rules for staff days, set in attendance settings. */
+export interface StaffDayRules {
+  day_starts: string;
+  late_grace_minutes: number;
+  double_tap_minutes: number;
+  future_minutes: number;
+  half_day_hours: number;
 }
 
 export interface DailyCount {
@@ -96,38 +114,34 @@ export function attendanceSetup(): Promise<AttendanceSetup> {
 
 // Offline marking -------------------------------------------------------------------------------
 
-export interface QueuedSheet {
-  client_id: string;
-  section_id: string;
-  section_name: string;
-  date: string;
-  period: number;
-  version: number;
-  marks: { student_id: string; mark: Mark }[];
-}
+export type { QueuedSheet, ReviewSheet } from "./offlineQueue";
 
-const QUEUE = "skoolhaus.attendance.queue";
+const store = (): KeyStore => localStorage;
 
+/** This person's registers kept on this device, waiting to be sent. */
 export function queuedSheets(): QueuedSheet[] {
-  try {
-    const all = JSON.parse(localStorage.getItem(QUEUE) || "[]") as QueuedSheet[];
-    return Array.isArray(all) ? all : [];
-  } catch {
-    return [];
-  }
+  return queue.queued(store(), signedInAccount());
 }
 
-function keepQueue(list: QueuedSheet[]): void {
-  if (list.length) localStorage.setItem(QUEUE, JSON.stringify(list));
-  else localStorage.removeItem(QUEUE);
+/** This person's registers that someone else changed meanwhile, waiting for them to look. */
+export function sheetsToReview(): ReviewSheet[] {
+  return queue.reviews(store(), signedInAccount());
 }
 
 /** Keeps a register on this device to send later; a newer one for the same class, day and
  * period replaces the older. */
 export function queueSheet(s: Omit<QueuedSheet, "client_id">): void {
-  const list = queuedSheets().filter((q) => !(q.section_id === s.section_id && q.date === s.date && q.period === s.period));
-  list.push({ ...s, client_id: `${s.section_id}:${s.date}:${s.period}:${Date.now()}` });
-  keepQueue(list);
+  queue.enqueue(store(), signedInAccount(), s);
+}
+
+/** Send my marks over the newer copy next time the registers go. */
+export function resendReviewed(clientId: string): void {
+  queue.resend(store(), signedInAccount(), clientId);
+}
+
+/** Keep the newer copy and drop my offline marks. */
+export function dropReviewed(clientId: string): void {
+  queue.drop(store(), signedInAccount(), clientId);
 }
 
 /** True when the failure means the server couldn't be reached, not that it said no. */
@@ -135,19 +149,16 @@ export function isOffline(e: unknown): boolean {
   return (typeof navigator !== "undefined" && navigator.onLine === false) || e instanceof TypeError;
 }
 
-/** Sends the registers kept on this device. Saved and refused ones leave the queue; the
- * refused come back so the teacher can look again. */
-export async function sendQueued(): Promise<{ saved: number; conflicts: QueuedSheet[]; failed: QueuedSheet[] }> {
-  const list = queuedSheets();
+/** Sends this person's registers kept on this device. Saved ones leave the queue, ones
+ * someone else changed meanwhile wait for review, refused ones come back so the teacher
+ * can look again. */
+export async function sendQueued(): Promise<{ saved: number; conflicts: ReviewSheet[]; failed: QueuedSheet[] }> {
+  const list = queuedSheets().slice(0, 50);
   if (!list.length) return { saved: 0, conflicts: [], failed: [] };
-  const r = await api.post<{ results: { client_id: string; status: string; code?: string }[] }>("/attendance/sync", {
-    sheets: list.slice(0, 50).map(({ section_name: _n, ...rest }) => rest),
+  const r = await api.post<{ results: SyncResult[] }>("/attendance/sync", {
+    sheets: list.map(({ section_name: _n, ...rest }) => rest),
   });
-  const by = new Map(r.results.map((x) => [x.client_id, x]));
-  const conflicts = list.filter((q) => by.get(q.client_id)?.status === "conflict");
-  const failed = list.filter((q) => by.get(q.client_id)?.status === "error");
-  keepQueue(list.filter((q) => !by.has(q.client_id)));
-  return { saved: r.results.filter((x) => x.status === "saved").length, conflicts, failed };
+  return queue.settle(store(), signedInAccount(), list, r.results);
 }
 
 // The month register --------------------------------------------------------------------------
@@ -183,6 +194,8 @@ export interface Device {
   refused_at: string | null;
   refused_ip: string | null;
   refused_count: number;
+  /** Punches a wrong clock on the machine made: kept, but not counted. */
+  clock_flagged?: number;
 }
 /** Shown once, when a machine is added or given a new key: only its hash is kept. */
 export interface DeviceKey { key: string; push_path: string }
@@ -245,6 +258,17 @@ export async function staffDays(on: string): Promise<StaffDay[]> {
   return items(await api.get("/attendance/staff/day", { school_id: school(), on }));
 }
 
+/** The staff day with the rules it was worked out by. */
+export async function staffDayFull(on: string): Promise<{ items: StaffDay[]; rules: StaffDayRules | null }> {
+  const r = await api.get<{ items: StaffDay[]; rules?: StaffDayRules }>("/attendance/staff/day", { school_id: school(), on });
+  return { items: r.items || [], rules: r.rules || null };
+}
+
+/** Change one of the school's attendance settings, such as the late grace. */
+export function saveAttendanceSetting(key: "staff_day_starts" | "staff_late_grace_minutes" | "punch_double_tap_minutes" | "punch_future_minutes", value: string | number): Promise<unknown> {
+  return api.put("/platform/settings", { module: "attendance", key, value, school_id: school() });
+}
+
 export function markStaffDay(body: { staff_id: string; date: string; status: "present" | "absent" | "half_day" | "leave" | "on_duty"; note?: string | null }): Promise<unknown> {
   return api.put("/attendance/staff/day", body);
 }
@@ -253,7 +277,11 @@ export async function listStaffLeave(status = "pending"): Promise<Leave[]> {
   return items(await api.get("/attendance/staff/leave", { school_id: school(), status }));
 }
 
-export function decideStaffLeave(id: string, approve: boolean): Promise<Leave> {
+/** On approval: the days written as leave, the school's off days left alone, and days
+ * they were present, kept as they were (clashes for HR to settle). */
+export interface StaffLeaveDecided extends Leave { days_marked?: number; days_off?: string[]; clashes?: string[] }
+
+export function decideStaffLeave(id: string, approve: boolean): Promise<StaffLeaveDecided> {
   return api.post(`/attendance/staff/leave/${id}/decide`, { approve, note: null });
 }
 

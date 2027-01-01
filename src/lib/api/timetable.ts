@@ -16,6 +16,9 @@ export interface BellSchedule {
   days: number[];
   periods: BellPeriod[];
   is_default: boolean;
+  /** Days that run on a shorter list of periods, such as a Saturday half day. */
+  half_days?: number[];
+  half_day_periods?: BellPeriod[];
 }
 
 export interface TimetableRow {
@@ -53,6 +56,8 @@ export interface Grid {
   based_on_id?: string | null;
   days: number[];
   periods: BellPeriod[];
+  half_days?: number[];
+  half_day_periods?: BellPeriod[];
   slots: Slot[];
   unplaced: { section: string; subject: string; reason: string }[];
 }
@@ -97,8 +102,18 @@ export async function listBells(yearId: string): Promise<BellSchedule[]> {
   return items(await api.get("/timetable/bell-schedules", { year_id: yearId }));
 }
 
-export function createBells(body: { year_id: string; name: string; days: number[]; periods: BellPeriod[]; is_default?: boolean }): Promise<BellSchedule> {
+export function createBells(body: { year_id: string; name: string; days: number[]; periods: BellPeriod[]; is_default?: boolean; half_days?: number[]; half_day_periods?: BellPeriod[] }): Promise<BellSchedule> {
   return api.post("/timetable/bell-schedules", { is_default: true, ...body });
+}
+
+/** Rename a bell schedule or set its half day; an empty half day list means none. */
+export function editBells(id: string, body: { name?: string; half_days: number[]; half_day_periods: BellPeriod[] }): Promise<BellSchedule> {
+  return api.patch(`/timetable/bell-schedules/${id}`, body);
+}
+
+/** The periods a day runs on: the half day's shorter list on a half day. */
+export function periodsFor(b: { periods: BellPeriod[]; half_days?: number[]; half_day_periods?: BellPeriod[] }, day: number): BellPeriod[] {
+  return (b.half_days || []).includes(day) && (b.half_day_periods || []).length ? b.half_day_periods || [] : b.periods;
 }
 
 export async function listTimetables(yearId: string): Promise<TimetableRow[]> {
@@ -135,6 +150,34 @@ export function publish(id: string): Promise<{ id: string; status: string }> {
   return api.post(`/timetable/timetables/${id}/publish`);
 }
 
+/** One thing that stops a timetable being published. */
+export interface Clash {
+  kind: "section_busy" | "teacher_busy" | "room_busy" | "outside_bells" | "teacher_other_school" | string;
+  day: number;
+  day_name: string;
+  period: number;
+  lessons: { slot_id: string; section_id: string; section: string | null; subject: string | null; teacher_id: string | null; teacher: string | null; room: string | null }[];
+  other_school?: string | null;
+  other_time?: string;
+}
+
+export async function listClashes(id: string): Promise<Clash[]> {
+  return (await api.get<{ clashes: Clash[] }>(`/timetable/timetables/${id}/clashes`)).clashes || [];
+}
+
+/** A clash in plain words, for the list shown when publishing is refused. */
+export function clashText(c: Clash): string {
+  const at = `${c.day_name}, Period ${c.period}`;
+  const l = c.lessons;
+  const subjects = l.map((x) => x.subject || "a lesson").join(" and ");
+  if (c.kind === "section_busy") return `${at}: ${l[0]?.section || "A class"} has ${subjects} at once`;
+  if (c.kind === "teacher_busy") return `${at}: ${l[0]?.teacher || "A teacher"} teaches ${l.map((x) => x.section || "a class").join(" and ")} at once`;
+  if (c.kind === "room_busy") return `${at}: room ${l[0]?.room || ""} is booked for ${l.map((x) => x.section || "a class").join(" and ")}`;
+  if (c.kind === "outside_bells") return `${at}: ${l[0]?.section || "A class"} has ${subjects} in a period the bell schedule doesn't run that day`;
+  if (c.kind === "teacher_other_school") return `${at}: ${l[0]?.teacher || "A teacher"} teaches at ${c.other_school || "another school"} then (${c.other_time || ""})`;
+  return at;
+}
+
 export async function listAssignments(yearId: string, sectionId?: string): Promise<Assignment[]> {
   return items(await api.get("/academic/teaching-assignments", { year_id: yearId, current_only: true, ...(sectionId ? { section_id: sectionId } : {}) }));
 }
@@ -153,6 +196,11 @@ export function suggest(yearId: string, on: string, teacherId: string): Promise<
 
 export function substitute(body: { date: string; slot_id: string; substitute_id: string; reason?: string | null }): Promise<Substitution> {
   return api.post("/timetable/substitutions", body);
+}
+
+/** Cancels cover; the covering teacher is told. Cover on a past day can't be cancelled. */
+export function cancelSubstitution(id: string, reason?: string | null): Promise<{ id: string; cancelled: boolean }> {
+  return api.post(`/timetable/substitutions/${id}/cancel`, { reason: reason || null });
 }
 
 export async function listSubstitutions(on: string): Promise<Substitution[]> {

@@ -34,7 +34,7 @@ import { Badge } from "./ui/badge";
 import { dashboardSummary, type DashboardSummary, type PendingKey } from "../lib/api/dashboard";
 import { monthlyTrend, lakhs } from "../lib/api/fees";
 import { daily, isoDay } from "../lib/api/attendance";
-import { myTimetable } from "../lib/api/timetable";
+import { myTimetable, periodsFor } from "../lib/api/timetable";
 import { listPlans, results as examResults } from "../lib/api/exams";
 import { myNotices, inLanguage, timeAgo, type Notice } from "../lib/api/comms";
 import { schoolName } from "../lib/api/session";
@@ -151,7 +151,7 @@ export default function StaffDashboard({ currentUser, sidebar, onNavigate }: Pro
             .filter((x) => x.day === day)
             .sort((a, b) => a.period - b.period)
             .map((x, i) => {
-              const p = t.periods.find((y) => y.n === x.period);
+              const p = periodsFor(t, day).find((y) => y.n === x.period);
               const status = !p ? "upcoming" : hm >= p.end ? "completed" : hm >= p.start ? "current" : "upcoming";
               return { id: i + 1, time: p ? `${p.start} - ${p.end}` : `Period ${x.period}`, subject: x.subject, section: x.section, period: x.period, status };
             });

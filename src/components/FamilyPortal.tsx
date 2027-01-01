@@ -27,7 +27,7 @@ import {
 import { rupees } from "../lib/api/fees";
 import { TestCheckout, AutopayCard } from "./FamilyPayments";
 import { isoDay } from "../lib/api/attendance";
-import { DAY_NAMES } from "../lib/api/timetable";
+import { DAY_NAMES, periodsFor } from "../lib/api/timetable";
 import { errorMessage, ApiError } from "../lib/api/client";
 
 export type FamilyTab = "overview" | "fees" | "attendance" | "timetable" | "results";
@@ -249,7 +249,7 @@ export default function FamilyPortal({ initialTab = "overview", viewer = "parent
   // Today's classes for the child, in period order
   const todaySlots = useMemo(() => {
     if (!grid) return [];
-    return grid.periods
+    return periodsFor(grid, todayIdx)
       .filter((p) => p.n !== undefined)
       .map((p) => ({ p, slot: grid.slots.find((s) => s.day === todayIdx && s.period === p.n) }))
       .filter((x) => x.slot);

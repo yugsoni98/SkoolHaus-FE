@@ -15,7 +15,7 @@ import {
   listBells, createBells, listTimetables, createTimetable, getGrid, putSlot, deleteSlot, generate, publish,
   listAssignments, assignTeacher, endAssignment, suggest, substitute, listSubstitutions, DAY_NAMES, listRooms, type Room,
   type BellSchedule, type BellPeriod, type TimetableRow, type Grid, type Slot, type Assignment, type SuggestPeriod,
-  type Substitution, type SlotChange,
+  type Substitution, type SlotChange, editBells, periodsFor, cancelSubstitution, clashText, type Clash,
 } from "../lib/api/timetable";
 import { activeYear, listClasses, listSubjects, getPlan, putPlan, lineIn, text, type SchoolClass, type Year, type Subject, type Plan } from "../lib/api/academic";
 import { listStaff, type StaffMember } from "../lib/api/people";
@@ -23,7 +23,7 @@ import { canDo } from "../lib/api/session";
 import { isoDay } from "../lib/api/attendance";
 import { RoomsPanel } from "./TimetableRooms";
 import { printTable } from "../lib/print";
-import { errorMessage } from "../lib/api/client";
+import { ApiError, errorMessage } from "../lib/api/client";
 
 interface TimetableManagementProps {
   sub_modules?: { id: number; name: string }[];
@@ -77,7 +77,8 @@ export default function TimetableManagement({ sub_modules = [] }: TimetableManag
   const [rooms, setRooms] = useState<Room[]>([]);
 
   const [bellOpen, setBellOpen] = useState(false);
-  const [bellForm, setBellForm] = useState<{ name: string; days: number[]; periods: BellPeriod[] }>({ name: "Regular day", days: [0, 1, 2, 3, 4, 5], periods: DEFAULT_BELLS });
+  const [bellForm, setBellForm] = useState<{ id?: string; name: string; days: number[]; periods: BellPeriod[]; half_days: number[]; half_day_periods: BellPeriod[] }>({ name: "Regular day", days: [0, 1, 2, 3, 4, 5], periods: DEFAULT_BELLS, half_days: [], half_day_periods: [] });
+  const [clashes, setClashes] = useState<Clash[]>([]);
   const [newOpen, setNewOpen] = useState(false);
   const [newName, setNewName] = useState("");
 
@@ -192,10 +193,25 @@ export default function TimetableManagement({ sub_modules = [] }: TimetableManag
 
   const saveBells = () => run(async () => {
     if (!year) return;
-    await createBells({ year_id: year.id, name: bellForm.name.trim() || "Regular day", days: bellForm.days, periods: bellForm.periods });
+    const half = bellForm.half_days.length ? { half_days: bellForm.half_days, half_day_periods: bellForm.half_day_periods } : { half_days: [], half_day_periods: [] };
+    if (bellForm.id) await editBells(bellForm.id, { name: bellForm.name.trim() || undefined, ...half });
+    else await createBells({ year_id: year.id, name: bellForm.name.trim() || "Regular day", days: bellForm.days, periods: bellForm.periods, ...half });
     setBellOpen(false);
     await loadBase();
   }, "Bell schedule saved");
+
+  /** A half day starts as the full day's first four periods, with their times. */
+  const halfDayFrom = (periods: BellPeriod[]): BellPeriod[] => {
+    const out: BellPeriod[] = [];
+    let n = 0;
+    for (const p of periods) {
+      if (p.n) n += 1;
+      if (n > 4) break;
+      if (p.n || out.length) out.push({ ...p });
+    }
+    while (out.length && out[out.length - 1].break !== undefined) out.pop();
+    return out;
+  };
 
   const newTimetable = () => run(async () => {
     if (!year) return;
@@ -214,11 +230,23 @@ export default function TimetableManagement({ sub_modules = [] }: TimetableManag
     await loadGrid();
   });
 
-  const runPublish = () => run(async () => {
+  const runPublish = async () => {
     if (!tt) return;
-    await publish(tt.id);
-    await loadBase();
-  }, "Timetable published; teachers, students and parents now see it");
+    setBusy(true);
+    try {
+      await publish(tt.id);
+      setClashes([]);
+      toast.success("Timetable published; teachers, students and parents now see it");
+      await loadBase();
+    } catch (e) {
+      if (e instanceof ApiError && e.code === "timetable.clashes") {
+        setClashes((e.details.clashes as Clash[]) || []);
+        toast.error(e.message);
+      } else toast.error(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const openCell = (day: number, period: number, slot: Slot | null) => {
     if (!canManage || view !== "section") return;
@@ -297,6 +325,11 @@ export default function TimetableManagement({ sub_modules = [] }: TimetableManag
         }).join(" / "))]);
     printTable(`Timetable: ${who}`, `${tt?.name || ""}${year ? `, ${year.name}` : ""}`, header, rows, true, 2);
   };
+
+  const cancelSub = (s: Substitution) => run(async () => {
+    await cancelSubstitution(s.id, "Cancelled by the office");
+    await loadSubs();
+  }, "Substitution cancelled; the teacher is told");
 
   const assignSub = (p: SuggestPeriod) => run(async () => {
     const who = chosen[p.slot_id];
@@ -461,6 +494,16 @@ export default function TimetableManagement({ sub_modules = [] }: TimetableManag
                 </div>
               )}
 
+              {clashes.length > 0 && tt?.status === "draft" && (
+                <div className="bg-red-50 border border-red-200 rounded-xl p-4 mb-6 text-sm text-red-800">
+                  <div className="font-medium mb-1 flex items-center gap-2"><AlertTriangle className="w-4 h-4" />Fix these clashes, then publish again:</div>
+                  <ul className="list-disc pl-5 space-y-0.5">
+                    {clashes.slice(0, 20).map((c, i) => <li key={i}>{clashText(c)}</li>)}
+                  </ul>
+                  {clashes.length > 20 && <div className="mt-1">and {clashes.length - 20} more</div>}
+                </div>
+              )}
+
               {grid && (
                 <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-x-auto">
                   <table className="w-full border-collapse min-w-[720px]">
@@ -485,6 +528,9 @@ export default function TimetableManagement({ sub_modules = [] }: TimetableManag
                           {grid.days.map((d) => {
                             const here = grid.slots.filter((s) => s.day === d && s.period === p.n);
                             const first = here[0] || null;
+                            if (!here.length && !periodsFor(grid, d).some((x) => x.n === p.n)) {
+                              return <td key={d} className="p-1.5 align-top"><div className="w-full min-h-16 rounded-xl bg-gray-50/60 p-2 text-xs text-gray-400">Half day</div></td>;
+                            }
                             return (
                               <td key={d} className="p-1.5 align-top">
                                 <button type="button" onClick={() => openCell(d, p.n!, first)} disabled={!canManage || view !== "section"}
@@ -659,6 +705,11 @@ export default function TimetableManagement({ sub_modules = [] }: TimetableManag
                     <TableCell>{allSections.find((x) => x.id === s.section_id)?.name || "-"}</TableCell>
                     <TableCell className="text-gray-600">{staffName(s.absent_teacher_id)} absent</TableCell>
                     <TableCell className="font-medium text-gray-900">{staffName(s.substitute_id)} takes it</TableCell>
+                    <TableCell className="text-right">
+                      {canDo("timetable.substitute") && subDay >= isoDay(new Date()) && (
+                        <Button size="sm" variant="outline" disabled={busy} onClick={() => cancelSub(s)} className="border-gray-200 hover:border-red-500 hover:text-red-600">Cancel</Button>
+                      )}
+                    </TableCell>
                   </TableRow>
                 ))}
                 {!subs.length && <TableRow><TableCell className="text-center text-gray-500 py-10">No substitutions</TableCell></TableRow>}
@@ -671,7 +722,7 @@ export default function TimetableManagement({ sub_modules = [] }: TimetableManag
         {canManage && (
           <TabsContent value="bells">
             <div className="flex justify-end mb-6">
-              <Button onClick={() => { setBellForm({ name: bells.length ? "New schedule" : "Regular day", days: [0, 1, 2, 3, 4, 5], periods: DEFAULT_BELLS }); setBellOpen(true); }} className="flex items-center gap-2 bg-primary hover:bg-primary/90">
+              <Button onClick={() => { setBellForm({ name: bells.length ? "New schedule" : "Regular day", days: [0, 1, 2, 3, 4, 5], periods: DEFAULT_BELLS, half_days: [], half_day_periods: [] }); setBellOpen(true); }} className="flex items-center gap-2 bg-primary hover:bg-primary/90">
                 <Plus className="w-4 h-4" />New Bell Schedule
               </Button>
             </div>
@@ -681,7 +732,10 @@ export default function TimetableManagement({ sub_modules = [] }: TimetableManag
                   <CardContent className="p-6">
                     <div className="flex items-center justify-between mb-3">
                       <h3 className="font-semibold text-gray-900 flex items-center gap-2"><Bell className="w-4 h-4 text-primary" />{b.name}</h3>
-                      {b.is_default && <Badge className="bg-emerald-50 text-emerald-700 border-emerald-200 border font-medium">Default</Badge>}
+                      <div className="flex items-center gap-2">
+                        {b.is_default && <Badge className="bg-emerald-50 text-emerald-700 border-emerald-200 border font-medium">Default</Badge>}
+                        <Button size="sm" variant="outline" onClick={() => { setBellForm({ id: b.id, name: b.name, days: b.days, periods: b.periods, half_days: b.half_days || [], half_day_periods: (b.half_day_periods || []).length ? b.half_day_periods || [] : halfDayFrom(b.periods) }); setBellOpen(true); }} className="border-gray-200 hover:border-primary hover:text-primary">Half Day</Button>
+                      </div>
                     </div>
                     <div className="text-sm text-gray-600 mb-3">{b.days.map((d) => DAY_NAMES[d].slice(0, 3)).join(", ")}</div>
                     <div className="space-y-1">
@@ -692,6 +746,19 @@ export default function TimetableManagement({ sub_modules = [] }: TimetableManag
                         </div>
                       ))}
                     </div>
+                    {(b.half_days || []).length > 0 && (
+                      <div className="mt-4 pt-3 border-t border-gray-100">
+                        <div className="text-sm font-medium text-gray-700 mb-1">Half day: {(b.half_days || []).map((d) => DAY_NAMES[d].slice(0, 3)).join(", ")}</div>
+                        <div className="space-y-1">
+                          {(b.half_day_periods || []).map((p, i) => (
+                            <div key={i} className={`flex justify-between text-sm px-3 py-1.5 rounded-lg ${p.break ? "bg-gray-50 text-gray-500" : "text-gray-800"}`}>
+                              <span>{p.break || `Period ${p.n}`}</span>
+                              <span className="font-mono">{p.start}–{p.end}</span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
                   </CardContent>
                 </Card>
               ))}
@@ -772,11 +839,11 @@ export default function TimetableManagement({ sub_modules = [] }: TimetableManag
               <div className="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center"><Bell className="w-5 h-5 text-primary" /></div>
               Bell Schedule
             </DialogTitle>
-            <DialogDescription>The school's periods and breaks, in order.</DialogDescription>
+            <DialogDescription>{bellForm.id ? "The days that run on a shorter list of periods, such as a Saturday half day. The full day stays as it is." : "The school's periods and breaks, in order."}</DialogDescription>
           </DialogHeader>
           <div className="space-y-4 mt-4">
             <Input value={bellForm.name} onChange={(e) => setBellForm((f) => ({ ...f, name: e.target.value }))} className="h-11 border-gray-200 focus:border-primary" />
-            <div className="flex flex-wrap gap-2">
+            {!bellForm.id && <div className="flex flex-wrap gap-2">
               {DAY_NAMES.map((d, i) => {
                 const on = bellForm.days.includes(i);
                 return (
@@ -786,8 +853,8 @@ export default function TimetableManagement({ sub_modules = [] }: TimetableManag
                   </button>
                 );
               })}
-            </div>
-            <div className="space-y-2">
+            </div>}
+            {!bellForm.id && <div className="space-y-2">
               {bellForm.periods.map((p, i) => (
                 <div key={i} className="flex gap-2 items-center">
                   <Input value={p.break ?? `Period ${p.n}`} disabled={!p.break} onChange={(e) => setBellForm((f) => ({ ...f, periods: f.periods.map((x, j) => (j === i ? { ...x, break: e.target.value } : x)) }))} className="h-10 flex-1 border-gray-200" />
@@ -800,8 +867,8 @@ export default function TimetableManagement({ sub_modules = [] }: TimetableManag
                   })} className="h-10 px-2 text-gray-400 hover:text-red-600"><Trash2 className="w-4 h-4" /></Button>
                 </div>
               ))}
-            </div>
-            <div className="flex gap-2">
+            </div>}
+            {!bellForm.id && <div className="flex gap-2">
               <Button size="sm" variant="outline" onClick={() => setBellForm((f) => {
                 const last = f.periods[f.periods.length - 1];
                 const n = f.periods.filter((x) => x.n).length + 1;
@@ -811,6 +878,46 @@ export default function TimetableManagement({ sub_modules = [] }: TimetableManag
                 const last = f.periods[f.periods.length - 1];
                 return { ...f, periods: [...f.periods, { break: "Break", start: last?.end || "10:00", end: last?.end || "10:15" }] };
               })} className="border-gray-200"><Plus className="w-3 h-3 mr-1" />Break</Button>
+            </div>}
+            <div className="space-y-3 pt-2 border-t border-gray-100">
+              <Label className="text-sm font-medium text-gray-700">Half day</Label>
+              <div className="flex flex-wrap gap-2">
+                {bellForm.days.map((i) => {
+                  const on = bellForm.half_days.includes(i);
+                  return (
+                    <button key={i} type="button" onClick={() => setBellForm((f) => ({ ...f, half_days: on ? f.half_days.filter((x) => x !== i) : [...f.half_days, i].sort(), half_day_periods: f.half_day_periods.length ? f.half_day_periods : halfDayFrom(f.periods) }))}
+                      className={`px-3 py-1.5 rounded-lg border text-sm transition-colors ${on ? "bg-primary text-white border-primary" : "bg-white text-gray-700 border-gray-200 hover:border-primary"}`}>
+                      {DAY_NAMES[i].slice(0, 3)}
+                    </button>
+                  );
+                })}
+              </div>
+              {bellForm.half_days.length > 0 && (
+                <>
+                  <div className="space-y-2">
+                    {bellForm.half_day_periods.map((p, i) => (
+                      <div key={i} className="flex gap-2 items-center">
+                        <Input value={p.break ?? `Period ${p.n}`} disabled={!p.break} onChange={(e) => setBellForm((f) => ({ ...f, half_day_periods: f.half_day_periods.map((x, j) => (j === i ? { ...x, break: e.target.value } : x)) }))} className="h-10 flex-1 border-gray-200" />
+                        <Input type="time" value={p.start} onChange={(e) => setBellForm((f) => ({ ...f, half_day_periods: f.half_day_periods.map((x, j) => (j === i ? { ...x, start: e.target.value } : x)) }))} className="h-10 w-32 border-gray-200 font-mono" />
+                        <Input type="time" value={p.end} onChange={(e) => setBellForm((f) => ({ ...f, half_day_periods: f.half_day_periods.map((x, j) => (j === i ? { ...x, end: e.target.value } : x)) }))} className="h-10 w-32 border-gray-200 font-mono" />
+                        <Button variant="ghost" size="sm" onClick={() => setBellForm((f) => ({ ...f, half_day_periods: f.half_day_periods.filter((_, j) => j !== i) }))} className="h-10 px-2 text-gray-400 hover:text-red-600"><Trash2 className="w-4 h-4" /></Button>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="flex gap-2">
+                    <Button size="sm" variant="outline" onClick={() => setBellForm((f) => {
+                      const used = new Set(f.half_day_periods.filter((x) => x.n).map((x) => x.n));
+                      const next = f.periods.find((x) => x.n && !used.has(x.n));
+                      return next ? { ...f, half_day_periods: [...f.half_day_periods, { ...next }] } : f;
+                    })} className="border-gray-200"><Plus className="w-3 h-3 mr-1" />Period</Button>
+                    <Button size="sm" variant="outline" onClick={() => setBellForm((f) => {
+                      const last = f.half_day_periods[f.half_day_periods.length - 1];
+                      return { ...f, half_day_periods: [...f.half_day_periods, { break: "Break", start: last?.end || "10:00", end: last?.end || "10:15" }] };
+                    })} className="border-gray-200"><Plus className="w-3 h-3 mr-1" />Break</Button>
+                  </div>
+                  <p className="text-xs text-gray-500">On these days only the periods listed here run, at these times.</p>
+                </>
+              )}
             </div>
             <div className="flex gap-3 pt-2">
               <Button variant="outline" className="flex-1 h-11 border-gray-200" onClick={() => setBellOpen(false)}>Cancel</Button>

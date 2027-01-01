@@ -11,7 +11,7 @@ import { Label } from "./ui/label";
 import { toast } from "sonner@2.0.3";
 import {
   listDevices, addDevice, editDevice, newDeviceKey, deviceUsers, setDeviceUser, removeDeviceUser, fillUdiseDays, udiseExport,
-  queuedSheets, sendQueued, monthRegister, type Device, type DeviceUser,
+  queuedSheets, sendQueued, monthRegister, sheetsToReview, resendReviewed, dropReviewed, type Device, type DeviceUser, type ReviewSheet,
 } from "../lib/api/attendance";
 import { listStaff, listStudents } from "../lib/api/people";
 import { parseCsv } from "../lib/api/fees";
@@ -62,19 +62,23 @@ export function RegisterButtons({ sectionId, sectionName, month }: { sectionId: 
   );
 }
 
-/** Registers kept on this device while the internet was down. */
+/** Registers kept on this device while the internet was down, and ones someone else
+ * changed meanwhile, which wait for the teacher to send their marks again or keep the
+ * newer copy. */
 export function OfflineBanner({ onSent, tick }: { onSent: () => void; tick: number }) {
   const [count, setCount] = useState(queuedSheets().length);
+  const [review, setReview] = useState<ReviewSheet[]>(sheetsToReview());
   const [busy, setBusy] = useState(false);
+  const refresh = () => { setCount(queuedSheets().length); setReview(sheetsToReview()); };
 
   const send = useCallback(async (quiet = false) => {
-    if (!queuedSheets().length) { setCount(0); return; }
+    if (!queuedSheets().length) { refresh(); return; }
     setBusy(true);
     try {
       const r = await sendQueued();
-      setCount(queuedSheets().length);
+      refresh();
       if (r.saved) toast.success(`${r.saved} register${r.saved === 1 ? "" : "s"} kept on this device sent`);
-      for (const c of r.conflicts) toast.error(`Someone else changed ${c.section_name}'s register for ${c.date}. Open it and mark again.`);
+      if (r.conflicts.length) toast.error(`${r.conflicts.length} register${r.conflicts.length === 1 ? " was" : "s were"} changed by someone else meanwhile. Check ${r.conflicts.length === 1 ? "it" : "them"} below.`);
       for (const f of r.failed) toast.error(`${f.section_name}'s register for ${f.date} wasn't accepted. Open it and mark again.`);
       if (r.saved || r.conflicts.length || r.failed.length) onSent();
     } catch (e) {
@@ -84,7 +88,7 @@ export function OfflineBanner({ onSent, tick }: { onSent: () => void; tick: numb
     }
   }, [onSent]);
 
-  useEffect(() => { setCount(queuedSheets().length); }, [tick]);
+  useEffect(() => { refresh(); }, [tick]);
   useEffect(() => {
     const on = () => void send(true);
     window.addEventListener("online", on);
@@ -92,15 +96,35 @@ export function OfflineBanner({ onSent, tick }: { onSent: () => void; tick: numb
     return () => window.removeEventListener("online", on);
   }, [send]);
 
-  if (!count) return null;
+  const differs = (r: ReviewSheet) => r.marks.filter((m) => (r.latest_marks[m.student_id] || "P") !== m.mark).length;
+  const mine = (r: ReviewSheet) => { resendReviewed(r.client_id); refresh(); void send(false); };
+  const theirs = (r: ReviewSheet) => { dropReviewed(r.client_id); refresh(); toast.success("Kept the newer register; your offline marks were dropped"); onSent(); };
+
+  if (!count && !review.length) return null;
   return (
-    <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-      <div className="flex items-center gap-3 text-sm text-amber-800">
-        <WifiOff className="w-5 h-5" />
-        {count} register{count === 1 ? " is" : "s are"} saved on this device and will be sent when the internet is back.
-      </div>
-      <Button size="sm" disabled={busy} onClick={() => send(false)} className="flex items-center gap-2 bg-primary hover:bg-primary/90"><Send className="w-4 h-4" />Send Now</Button>
-    </div>
+    <>
+      {count > 0 && (
+        <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-3 text-sm text-amber-800">
+            <WifiOff className="w-5 h-5" />
+            {count} register{count === 1 ? " is" : "s are"} saved on this device and will be sent when the internet is back.
+          </div>
+          <Button size="sm" disabled={busy} onClick={() => send(false)} className="flex items-center gap-2 bg-primary hover:bg-primary/90"><Send className="w-4 h-4" />Send Now</Button>
+        </div>
+      )}
+      {review.map((r) => (
+        <div key={r.client_id} className="bg-red-50 border border-red-200 rounded-xl p-4 mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-3 text-sm text-red-800">
+            <AlertTriangle className="w-5 h-5" />
+            <span>Someone else changed {r.section_name || "this class"}'s register for {r.date}{r.period ? `, period ${r.period}` : ""} while yours was on this device. {differs(r)} {differs(r) === 1 ? "pupil is" : "pupils are"} marked differently.</span>
+          </div>
+          <div className="flex gap-2">
+            <Button size="sm" variant="outline" disabled={busy} onClick={() => theirs(r)} className="border-gray-200 hover:border-primary hover:text-primary whitespace-nowrap">Keep Theirs</Button>
+            <Button size="sm" disabled={busy} onClick={() => mine(r)} className="flex items-center gap-2 bg-primary hover:bg-primary/90 whitespace-nowrap"><Send className="w-4 h-4" />Send Mine</Button>
+          </div>
+        </div>
+      ))}
+    </>
   );
 }
 
@@ -266,6 +290,12 @@ export function DevicesPanel() {
                         <div className="text-xs text-amber-700 mt-1 flex items-center gap-1">
                           <AlertTriangle className="w-3 h-3" />
                           Refused {d.refused_count} {d.refused_count === 1 ? "call" : "calls"} without its key, last {when(d.refused_at)}{d.refused_ip ? ` from ${d.refused_ip}` : ""}
+                        </div>
+                      )}
+                      {(d.clock_flagged || 0) > 0 && (
+                        <div className="text-xs text-amber-700 mt-1 flex items-center gap-1">
+                          <AlertTriangle className="w-3 h-3" />
+                          {d.clock_flagged} {d.clock_flagged === 1 ? "punch" : "punches"} not counted: the machine's clock looks wrong. Set its date and time.
                         </div>
                       )}
                     </div>
