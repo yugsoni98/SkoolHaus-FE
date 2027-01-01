@@ -8,11 +8,11 @@ import { Card, CardContent } from "./ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "./ui/table";
 import { Label } from "./ui/label";
 import { toast } from "sonner@2.0.3";
-import { report, saveCsv, type ReportKind } from "../lib/api/fees";
+import { report, saveCsv, schoolToday, type ReportKind } from "../lib/api/fees";
 import { activeYear } from "../lib/api/academic";
 import { errorMessage } from "../lib/api/client";
 
-const isoToday = () => new Date().toISOString().slice(0, 10);
+const isoToday = schoolToday;
 
 const REPORTS: { kind: ReportKind; title: string; about: string; icon: typeof BarChart3; bg: string; fg: string }[] = [
   { kind: "day-book", title: "Day Book", about: "Every receipt taken on a day, with totals by mode", icon: CalendarDays, bg: "bg-blue-50", fg: "text-blue-600" },

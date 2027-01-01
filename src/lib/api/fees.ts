@@ -21,6 +21,8 @@ export interface Instalment {
   label: string;
   due_on: string;
   percent: number;
+  /** The instalment's share against the others' weights; equal months are 1 each. */
+  weight?: number;
 }
 
 export interface LateRule {
@@ -41,6 +43,8 @@ export interface Structure {
   lines: { head_id: string; code: string; kind: string; one_time: boolean; amount: number }[];
   total: number;
   instalments: Instalment[];
+  /** "percent": shares in whole percents; "weight": shares by weight, like equal months. */
+  split?: "percent" | "weight";
   late_fee: LateRule | null;
 }
 
@@ -55,6 +59,9 @@ export interface Invoice {
   gross: number;
   concession: number;
   late_fee: number;
+  /** Late fee taken off by hand so far, and whether any more may build up. */
+  late_fee_waived?: number;
+  late_fee_stopped?: boolean;
   paid: number;
   due: number;
   year_id: string;
@@ -79,6 +86,10 @@ export interface Payment {
   status: "cleared" | "pending" | "bounced" | "refunded" | "cancelled" | string;
   unallocated: number;
   refunded: number;
+  /** A cheque taken for every child of the family. */
+  whole_family?: boolean;
+  cleared_on?: string | null;
+  bounced_on?: string | null;
   payer_name: string | null;
   cancel_reason?: string | null;
   /** Someone asked to cancel it and a second person hasn't decided yet. */
@@ -123,9 +134,22 @@ function items<T>(r: { items: T[] } | T[]): T[] {
   return Array.isArray(r) ? r : r.items || [];
 }
 
-/** ₹ with Indian grouping, from paise. */
-export function rupees(paise: number, decimals = 0): string {
-  return "₹" + (paise / 100).toLocaleString("en-IN", { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+/** ₹ with Indian grouping, from paise. Whole rupees show without decimals; an amount with
+ * paise shows them, so a due of ₹833.33 is never shown as ₹833. */
+export function rupees(paise: number, decimals?: number): string {
+  const d = decimals ?? (Math.round(paise) % 100 === 0 ? 0 : 2);
+  return "₹" + (paise / 100).toLocaleString("en-IN", { minimumFractionDigits: d, maximumFractionDigits: d });
+}
+
+/** Paise as the rupees to type into an amount box, keeping paise: 83333 gives "833.33". */
+export function rupeesInput(paise: number): string {
+  return paise % 100 === 0 ? String(paise / 100) : (paise / 100).toFixed(2);
+}
+
+/** Today's date in the school's own time (India), as YYYY-MM-DD. The device's UTC date is a
+ * day behind between midnight and 05:30. */
+export function schoolToday(): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
 }
 
 /** ₹12.4L style, from paise. */
@@ -164,7 +188,8 @@ export interface StructureBody {
   name: string;
   grade_levels: string[];
   lines: { head_id: string; amount: number }[];
-  instalments: { label: string; due_on: string; percent: number }[];
+  /** Either every instalment has a percent (adding up to 100) or every one a weight. */
+  instalments: { label: string; due_on: string; percent?: number; weight?: number }[];
   late_fee?: LateRule | null;
 }
 
@@ -376,12 +401,14 @@ export interface Refund {
   reason: string;
   method: string;
   status: "pending" | "done" | "failed" | string;
+  head_id?: string | null;
   receipt_number: string | null;
   student_id: string | null;
 }
 
-export function refundPayment(paymentId: string, amount: number, reason: string): Promise<Refund> {
-  return api.post(`/fees/payments/${paymentId}/refund`, { amount, reason });
+/** With headId, a refundable head like a caution deposit is given back and no dues reopen. */
+export function refundPayment(paymentId: string, amount: number, reason: string, headId?: string | null): Promise<Refund> {
+  return api.post(`/fees/payments/${paymentId}/refund`, { amount, reason, ...(headId ? { head_id: headId } : {}) });
 }
 
 export function listRefunds(): Promise<Refund[]> {
@@ -502,4 +529,54 @@ export interface AutopayRun {
 
 export function runAutopay(on: string, dryRun: boolean): Promise<AutopayRun> {
   return api.post("/fees/autopay/run", undefined, { query: { school_id: school(), on, dry_run: dryRun } });
+}
+
+// Late fee waivers ----------------------------------------------------------------------------
+
+export interface LateFeeWaiver {
+  id: string;
+  invoice_id: string;
+  invoice_number: string | null;
+  student_id: string;
+  amount: number;
+  stop_further: boolean;
+  reason: string;
+  by: string | null;
+  on: string;
+}
+
+/** Take late fee off an invoice: all of it charged so far unless an amount is given. */
+export function waiveLateFee(invoiceId: string, body: { reason: string; amount?: number | null; stop_further?: boolean }): Promise<Invoice> {
+  return api.post(`/fees/invoices/${invoiceId}/late-fee/waive`, {
+    reason: body.reason,
+    stop_further: !!body.stop_further,
+    ...(body.amount != null ? { amount: body.amount } : {}),
+  });
+}
+
+export function listLateFeeWaivers(studentId?: string): Promise<LateFeeWaiver[]> {
+  return listAll<LateFeeWaiver>("/fees/late-fee-waivers", { school_id: school(), ...(studentId ? { student_id: studentId } : {}) }, Infinity);
+}
+
+// The school's fee settings -------------------------------------------------------------------
+
+export interface FeeRules {
+  concession_mode: "in_turn" | "on_gross";
+  concession_order: string[];
+  rte_claim_cap_per_child: number;
+}
+
+/** The school's concession and RTE settings, as the fee screens change them. */
+export async function feeRules(): Promise<FeeRules> {
+  const r = await api.get<{ modules: Record<string, Record<string, { value: unknown }>> }>("/platform/settings", { school_id: school() });
+  const f = r.modules?.fees || {};
+  return {
+    concession_mode: (f.concession_mode?.value as FeeRules["concession_mode"]) || "in_turn",
+    concession_order: (f.concession_order?.value as string[]) || [],
+    rte_claim_cap_per_child: Number(f.rte_claim_cap_per_child?.value || 0),
+  };
+}
+
+export function saveFeeRule<K extends keyof FeeRules>(key: K, value: FeeRules[K]): Promise<unknown> {
+  return api.put("/platform/settings", { module: "fees", key, value, school_id: school() });
 }
